@@ -21,6 +21,21 @@
 2. Buka QuotaBar dari **Applications**. Klik ikon meter di menu bar. QuotaBar tidak menampilkan ikon di Dock.
 3. Klik label sumber di samping judul QuotaBar untuk memilih koneksi. Gunakan roda gigi atau tekan **⌘,** untuk membuka pengaturan di panel yang sama.
 
+### Kebutuhan per mode
+
+Jika memakai **9Router**, QuotaBar tidak memerlukan Node.js, npm, atau CLI provider di Mac. Untuk mode **Langsung**, pasang [Node.js 22+ dan npm](https://nodejs.org/en/download) terlebih dahulu.
+
+| Koneksi | Yang perlu disiapkan | Yang diunduh otomatis oleh QuotaBar |
+| --- | --- | --- |
+| 9Router · Database lokal | Database 9Router di Mac ini | Tidak ada |
+| 9Router · API lokal atau server lain | URL dashboard dan sandi jika diperlukan | Tidak ada |
+| Langsung · OpenAI | Node.js 22+ dan npm | CLI resmi OpenAI jika belum terdeteksi |
+| Langsung · Claude | Node.js 22+ dan npm | Claude Code CLI |
+| Langsung · Gemini Code Assist | Node.js 22+, npm, dan akun dengan akses Code Assist | Gemini CLI Core |
+| Langsung · Gemini personal yang dialihkan Google ke Antigravity | Node.js 22+, npm, dan [Antigravity CLI](#kuota-gemini-melalui-antigravity) yang sudah login dengan akun Google yang sama | Gemini CLI Core |
+
+QuotaBar mengunduh paket resmi saat pertama kali diperlukan. Ukuran unduhan bisa mencapai ratusan MB. **Antigravity CLI perlu dipasang sendiri** jika Google mengalihkan akun Gemini ke Antigravity.
+
 ## Koneksi
 
 Di **Pengaturan → Koneksi akun**, pilih satu sumber aktif. Beralih sumber tetap menyimpan profil yang sudah ditambahkan.
@@ -31,7 +46,7 @@ Di **Pengaturan → Koneksi akun**, pilih satu sumber aktif. Beralih sumber teta
 
 Pilih **Langsung**, lalu klik nama provider di bagian **Tambah akun**. Selesaikan otorisasi di browser dan buka kembali menu bar. Ulangi untuk akun lain. Login berhasil akan mengaktifkan mode Langsung. Untuk kembali ke akun 9Router, pilih tab Database lokal atau API 9Router dan klik **Hubungkan**.
 
-Mode ini membutuhkan [Node.js 22+ dan npm](https://nodejs.org/en/download). Gunakan installer macOS atau Homebrew. Saat pertama masuk, [provider.mjs](Resources/provider.mjs) mengunduh paket resmi yang diperlukan dari npm ke folder aplikasi. Pengunduhan bisa mencapai ratusan MB. Pembacaan kuota tidak mengirim prompt.
+[QuotaBar](Resources/provider.mjs) membaca kuota melalui alat resmi masing-masing provider tanpa mengirim prompt.
 
 | Provider | Login dan kuota |
 | --- | --- |
