@@ -57,17 +57,22 @@ for (const provider of ['openai','claude','gemini']) {
         }
         return {};
       };
-      exports.setupUser = async () => ({projectId:'demo'});
+      exports.setupUser = async () => {
+        if (process.env.MODE === 'migrated') throw {
+          ineligibleTiers:[{reasonCode:'UNSUPPORTED_CLIENT',reasonMessage:'Migrate to Antigravity'}]
+        };
+        return {projectId:'demo'};
+      };
       exports.CodeAssistServer = class {
         async retrieveUserQuota() {
           if (process.env.MODE) throw {response:{status:Number(process.env.MODE)}};
           return {buckets:[{modelId:'demo',remainingFraction:0.42}]}}
       };
     `);
-    function invoke(mode, scenario = '') {
+    function invoke(mode, scenario = '', extra = {}) {
       const output = execFileSync(process.execPath,[bridge,provider,mode,cwd],{
         cwd,timeout:8000,encoding:'utf8',
-        env:{MODE:scenario,HOME:cwd,PATH:process.env.PATH,QUOTABAR_OPENAI:file,QUOTABAR_CLAUDE:file}
+        env:{MODE:scenario,HOME:cwd,PATH:process.env.PATH,QUOTABAR_OPENAI:file,QUOTABAR_CLAUDE:file,...extra}
       });
       assert.ok(output.startsWith('\nQUOTABAR '));
       return JSON.parse(output.trim().slice('QUOTABAR '.length));
@@ -77,6 +82,32 @@ for (const provider of ['openai','claude','gemini']) {
       assert.equal(data.email,'test@example.org');
       const values = Object.values(data.quotas).map(q=>q.remainingPercentage);
       assert.deepEqual(values, {openai:[90,85],claude:[83,72],gemini:[42]}[provider]);
+    }
+    if (provider === 'gemini') {
+      const agy = join(cwd,'agy');
+      const env = {QUOTABAR_AGY:agy, QUOTABAR_AGY_HOME:cwd};
+      assert.equal(invoke('read','migrated').issue, 'agyMissing');
+      writeFileSync(agy, `#!/usr/bin/env node
+        const fs = require('node:fs');
+        if (process.argv[2] === 'login' && process.argv[3] === '--status') {
+          const user = fs.existsSync('switch') && fs.existsSync('requested') ? 'other' : 'Test';
+          console.log('Signed in as ' + user + '@example.org (Google OAuth).');
+        } else if (process.argv[2] === 'usage' && process.argv[3] === '--json') {
+          fs.writeFileSync('requested','');
+          const buckets = [{window:'weekly',remaining_fraction:0,reset_time:'2026-12-31T14:28:00Z'}];
+          console.log(JSON.stringify({command:{data:{groups:[{name:'Gemini Models',buckets},{name:'Other',buckets:[{window:'weekly',remaining_fraction:1}]}]}}}));
+        } else process.exit(1);
+      `,{mode:0o700});
+      for (const action of ['login','read']) {
+        const result = invoke(action,'migrated',env);
+        assert.deepEqual(result.quotas, {'7d':{remainingPercentage:0,resetAt:'2026-12-31T14:28:00Z'}});
+      }
+      writeFileSync(join(cwd,'switch'),'');
+      rmSync(join(cwd,'requested'));
+      for (let i=0;i<2;i++) {
+        const result = invoke('read','migrated',env);
+        assert.deepEqual(result,{email:'test@example.org',quotas:{},issue:'agyAccount'});
+      }
     }
     const cases = {
       openai: {'401':'login', '429':'tooOften', '503':'network', 'unexpected status 401 Unauthorized':'login',

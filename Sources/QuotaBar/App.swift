@@ -20,6 +20,17 @@ struct QuotaBar {
         }
         let app = NSApplication.shared
         #if DEBUG
+        if CommandLine.arguments.contains("--check-profiles") {
+            let profiles = Model().profiles
+            let rows = await Direct.fetch(profiles)
+            for row in rows {
+                print(row.account.providerName, row.issue?.message ?? "OK",
+                      "5h:", row.usage?.session != nil, "7d:", row.usage?.weekly != nil,
+                      "Weekly reset:", row.usage?.weekly?.reset != nil)
+            }
+            print("Readings:", rows.filter { $0.usage != nil }.count, "/", profiles.count)
+            exit(!rows.isEmpty && rows.allSatisfy { $0.usage != nil } ? 0 : 1)
+        }
         if CommandLine.arguments.contains("--check-identities") {
             let model = Model()
             await model.loadIdentities()

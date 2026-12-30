@@ -72,9 +72,13 @@ public struct Usage: Sendable {
 
 public enum Issue: Error, Sendable, Equatable {
     case reconnect, timeout, tool
+    case antigravityMissing, antigravityAccount, antigravityUsage
     case login, tooOften, format, network, server(Int), needsServer, unavailable
     public var message: String {
         switch self {
+        case .antigravityMissing: "Pasang Antigravity CLI untuk melihat kuota Gemini."
+        case .antigravityAccount: "Gunakan akun Google yang sama di Antigravity CLI."
+        case .antigravityUsage: "Kuota Antigravity belum terbaca. Coba agy usage --json."
         case .reconnect: "Login belum selesai atau kedaluwarsa. Masuk lagi."
         case .timeout: "Waktu koneksi habis. Coba lagi."
         case .tool: "Periksa Node.js, npm, dan koneksi internet."

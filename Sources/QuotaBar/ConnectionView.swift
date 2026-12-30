@@ -168,7 +168,7 @@ struct ConnectionView: View {
             if !Direct.hasNode {
                 Link("Pasang Node.js 22+ dan npm", destination: URL(string: "https://nodejs.org/en/download")!)
             }
-            Text("Login lewat browser. Alat resmi diunduh via npm saat diperlukan. Gemini memerlukan akses Code Assist.")
+            Text("Login lewat browser. Alat resmi diunduh via npm saat diperlukan. Gemini memakai Code Assist atau Antigravity CLI.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

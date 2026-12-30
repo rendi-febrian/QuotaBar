@@ -1,11 +1,13 @@
 // Run in a private, per-account working directory. Never forward raw CLI output.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
 
+const exec = promisify(execFile);
 const [provider, action, tools] = process.argv.slice(2);
 const login = action === 'login';
 const home = process.cwd();
@@ -95,7 +97,7 @@ async function openAI() {
   if (action === 'logout') return {ok:await run(file,['logout'])};
   if (login && !await run(file,['login'])) return {error:'login'};
   const call = rpc(file,['app-server']);
-  await call({id:1,method:'initialize',params:{clientInfo:{name:'quotabar',title:'QuotaBar',version:'1.2.2'}}},1);
+  await call({id:1,method:'initialize',params:{clientInfo:{name:'quotabar',title:'QuotaBar',version:'1.2.3'}}},1);
   await call({method:'initialized'});
   const {account} = await call({id:2,method:'account/read',params:{refreshToken:false}},2) ?? {};
   if (account === null) return {error:'login'};
@@ -142,6 +144,58 @@ async function claude() {
   return {email:init?.account?.email ?? info.email,plan:usage?.subscription_type ?? init?.account?.subscriptionType,quotas};
 }
 
+// Antigravity uses the signed-in Mac account, separate from the isolated
+// Gemini CLI profile. Never attribute its usage to a different Google account.
+async function antigravity(email) {
+  const file = process.env.QUOTABAR_AGY;
+  const userHome = process.env.QUOTABAR_AGY_HOME;
+  const unavailable = issue => ({email,quotas:{},issue});
+  if (!file || !userHome) return unavailable('agyMissing');
+  if (!email) return unavailable('agyAccount');
+  const invoke = async args => {
+    const command = exec(file, args, {
+      timeout:12000, maxBuffer:512*1024,
+      env:{HOME:userHome,PATH:process.env.PATH,LANG:'en_US.UTF-8',TMPDIR:process.env.TMPDIR}
+    });
+    children.add(command.child);
+    try { return (await command).stdout; }
+    finally { children.delete(command.child); }
+  };
+  const matches = async () => {
+    const status = await invoke(['login','--status']).catch(() => '');
+    const address = status.match(/^Signed in as ([^\s@]+@[^\s@]+) \(Google OAuth\)\.?$/m)?.[1];
+    return address?.toLowerCase() === email.toLowerCase();
+  };
+  try {
+    if (!await matches()) return unavailable('agyAccount');
+    const response = JSON.parse(await invoke(['usage','--json']));
+    if (!await matches()) return unavailable('agyAccount');
+    const groups = response.command?.data?.groups;
+    if (!Array.isArray(groups)) return unavailable('agyUsage');
+    const gemini = groups.filter(group => /\bgemini\b/i.test(group?.name) && Array.isArray(group.buckets));
+    const quotas = Object.create(null);
+    for (const group of gemini) {
+      for (const bucket of group.buckets) {
+        const weekly = bucket.window === 'weekly';
+        const session = ['5h','five_hour','five_hours'].includes(bucket.window);
+        const label = weekly ? '7d' : session ? '5h' : bucket.name || bucket.window;
+        if (!label) continue;
+        const key = gemini.length === 1 ? label : group.name + ' · ' + label;
+        const fraction = bucket.remaining_fraction;
+        if (Number.isFinite(fraction) && fraction >= 0 && fraction <= 1) {
+          quotas[key] = percent(100*fraction,bucket.reset_time);
+        } else if (Number.isFinite(bucket.remaining_count) && bucket.remaining_count >= 0) {
+          quotas[key] = {remaining:bucket.remaining_count,resetAt:bucket.reset_time};
+        }
+      }
+    }
+    return Object.keys(quotas).length ? {email,quotas} : unavailable('agyUsage');
+  } catch (error) {
+    if (error.code === 'ENOENT') return unavailable('agyMissing');
+    return unavailable('agyUsage');
+  }
+}
+
 async function google() {
   process.env.GEMINI_CLI_HOME = home;
   const path = await dependency('@google/gemini-cli-core','0.74.1','dist/index.js');
@@ -175,6 +229,8 @@ async function google() {
     }
     return {email,plan:user.userTierName ?? user.userTier,quotas};
   } catch (error) {
+    if (error?.ineligibleTiers?.some(tier => tier.reasonCode === 'UNSUPPORTED_CLIENT' &&
+        /antigravity/i.test(tier.reasonMessage))) return antigravity(email);
     // A valid account can lack Code Assist access. Preserve it on sign-in.
     if (failure(error) === 'login') throw error;
     if (login || error?.response?.status === 403) return {email,quotas:{}};

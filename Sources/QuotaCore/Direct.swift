@@ -64,6 +64,11 @@ public enum Direct {
         var env = ["HOME": dir.path, "PATH": search.joined(separator: ":"), "LANG":"en_US.UTF-8",
                    "TMPDIR": FileManager.default.temporaryDirectory.path]
         env["QUOTABAR_OPENAI"] = executable("codex")
+        if profile.provider == .gemini {
+            let bundled = home.appendingPathComponent(".gemini/bin/agy").path
+            env["QUOTABAR_AGY"] = executable("agy") ?? (FileManager.default.isExecutableFile(atPath: bundled) ? bundled : nil)
+            env["QUOTABAR_AGY_HOME"] = home.path
+        }
         process.environment = env
         process.standardInput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
@@ -106,6 +111,15 @@ public enum Direct {
         let email = object["email"] as? String
         let account = Account(id: profile.key, name: email ?? profile.label,
                               plan: object["plan"] as? String ?? "", provider: profile.provider.rawValue)
+        if profile.provider == .gemini, let problem = object["issue"] as? String {
+            let issue: Issue = switch problem {
+            case "agyMissing": .antigravityMissing
+            case "agyAccount": .antigravityAccount
+            case "agyUsage": .antigravityUsage
+            default: .unavailable
+            }
+            return Reading(account: account, result: .failure(issue))
+        }
         let result: Result<Usage, Issue>
         do { result = .success(try Usage.router(data, provider: account.provider)) }
         catch let issue as Issue { result = .failure(issue) }

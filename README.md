@@ -36,7 +36,7 @@ Mode ini membutuhkan [Node.js 22+ dan npm](https://nodejs.org/en/download). Guna
 | Provider | Login dan kuota |
 | --- | --- |
 | OpenAI | Login browser melalui CLI resmi. [App Server](https://developers.openai.com/codex/app-server/) memberikan kuota langganan akun yang didukung. |
-| Google Gemini | [Gemini CLI Core](https://geminicli.com/docs/get-started/authentication/) menangani login Google dan batas per model. Perlu akun yang memenuhi syarat Code Assist. Akun personal yang dialihkan ke Antigravity atau akun organisasi yang memerlukan project tertentu mungkin tidak melaporkan kuota. |
+| Google Gemini | [Gemini CLI Core](https://geminicli.com/docs/get-started/authentication/) menangani login Google dan batas per model. Untuk akun personal yang dialihkan dari Code Assist, QuotaBar membaca kuota Gemini dari [Antigravity CLI](https://antigravity.google/docs/cli/commands/usage/). |
 | Claude Code | [Claude Code](https://code.claude.com/docs/en/authentication) menangani login. QuotaBar meminta ringkasan kuota lewat perintah kontrol `get_usage` tanpa memindai riwayat percakapan. Informasi bergantung pada paket dan versi alat. |
 
 Daftar **Akun terhubung** menampilkan nama profil OpenAI bila tersedia. QuotaBar membaca nama dan email dari informasi identitas lokal khusus untuk tampilan. Alamat di halaman ini selalu disamarkan, misalnya `dima••••@example.org`. Maksimal empat karakter awal terlihat, dan minimal satu karakter selalu disembunyikan. Klik ikon mata untuk menyembunyikan nama dan inisial. Pengaturan penyamaran di dashboard terpisah.
@@ -44,6 +44,16 @@ Daftar **Akun terhubung** menampilkan nama profil OpenAI bila tersedia. QuotaBar
 **Terhubung** berarti sesi akun masih berfungsi, termasuk ketika kuota tersisa 0%. Jika sesi kedaluwarsa atau akses dicabut, klik **Masuk lagi** pada akun yang ditandai **Sesi berakhir**. Untuk gangguan jaringan atau pembatasan sementara, tunggu lalu klik **Perbarui** di dashboard.
 
 Setiap profil punya direktori terpisah di `~/Library/Application Support/QuotaBar/Profiles`. Alat resmi mengelola sesi di Mac, termasuk file kredensial atau Keychain. Jangan bagikan direktori profil. QuotaBar menyimpan ID profil dan provider di preferensi. Ikon tempat sampah menghapus profil lokal. Untuk mencabut akses sepenuhnya, periksa juga pengaturan keamanan akun provider.
+
+#### Kuota Gemini melalui Antigravity
+
+Jika Google mengarahkan akun ke Antigravity, QuotaBar otomatis menggunakan sesi Antigravity CLI yang aktif di Mac. Jika CLI sudah terpasang dan akunnya cocok, cukup klik **Perbarui**.
+
+1. [Pasang Antigravity CLI](https://antigravity.google/docs/cli/get-started/) jika belum tersedia. Gunakan versi yang mendukung `agy usage --json`.
+2. Jalankan `agy login --status` di Terminal. Jika belum masuk, jalankan `agy login` dengan akun Google yang sama seperti di QuotaBar.
+3. Klik **Perbarui**. Jika Google hanya menyediakan kuota mingguan, akun itu hanya masuk ke rata-rata 7 hari.
+
+QuotaBar mencocokkan email sebelum dan sesudah menjalankan `agy usage --json`. Hanya profil Gemini yang cocok dengan akun aktif di CLI yang bisa memakai jalur ini. Menghapus profil di QuotaBar tidak mengeluarkan akun dari Antigravity. Akun yang masih didukung Code Assist tetap memakai sesi per profil.
 
 ### Melalui 9Router
 

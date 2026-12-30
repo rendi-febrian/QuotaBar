@@ -166,7 +166,7 @@ extension Usage {
             if ratio == nil, let total = numeric(item["total"]), total > 0,
                let balance = remaining ?? used.map({ total - $0 }) { ratio = 100 * balance / total }
             guard let ratio, ratio.isFinite else {
-                if let remaining, remaining > 0 {
+                if let remaining, remaining >= 0 {
                     other.append(OtherQuota(label: label, window: nil, detail: "Sisa " + remaining.formatted()))
                 }
                 continue

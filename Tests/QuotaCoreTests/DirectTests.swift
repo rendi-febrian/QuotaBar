@@ -27,6 +27,24 @@ final class DirectTests: XCTestCase {
         XCTAssertEqual(unavailable.issue, .unavailable)
     }
 
+    func testGeminiWeeklyUsage() throws {
+        let profile = Profile(.gemini)
+        let bytes = Data(#"{"email":"example@example.org","quotas":{"7d":{"remainingPercentage":0,"resetAt":"2026-12-31T14:28:00Z"}}}"#.utf8)
+        let row = try Direct.reading(profile, data: bytes)
+        XCTAssertEqual(row.usage?.weekly?.remaining, 0)
+        XCTAssertNotNil(row.usage?.weekly?.reset)
+        XCTAssertNil(row.usage?.session)
+        XCTAssertNil(row.issue)
+        let count = try Direct.reading(profile, data: Data(#"{"quotas":{"Gemini":{"remaining":0}}}"#.utf8))
+        XCTAssertEqual(count.usage?.other.first?.detail, "Sisa 0")
+        for (code, expected) in ["agyMissing": Issue.antigravityMissing, "agyAccount": .antigravityAccount, "agyUsage": .antigravityUsage] {
+            let payload = try JSONSerialization.data(withJSONObject: ["email":"example@example.org","quotas":[:],"issue":code])
+            let missing = try Direct.reading(profile, data: payload)
+            XCTAssertEqual(missing.issue, expected)
+            XCTAssertEqual(missing.account.name, "example@example.org")
+        }
+    }
+
     func testUnexpectedOutput() {
         XCTAssertThrowsError(try Direct.payload(Data("non-JSON notice".utf8)))
         XCTAssertThrowsError(try Direct.payload(Data(#"QUOTABAR {"error":"login"}"#.utf8))) {
