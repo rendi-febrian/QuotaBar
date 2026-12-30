@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let popover = NSPopover()
     private var item: NSStatusItem!
     private var timer: Timer?
+    private var outsideClickMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -98,8 +99,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 try? await Task.sleep(for: .milliseconds(450))
                 print("Restored:", popover.contentSize)
                 let valid = settings.height > 210 && settings.height < size.height && popover.contentSize == size
-                popover.performClose(nil)
-                exit(passed && valid ? 0 : 1)
+                let monitored = outsideClickMonitor != nil
+                applicationDidResignActive(Notification(name: NSApplication.didResignActiveNotification))
+                try? await Task.sleep(for: .milliseconds(450))
+                let dismissed = !popover.isShown && outsideClickMonitor == nil
+                print("Monitored:", monitored, "Dismissed:", dismissed)
+                exit(passed && valid && monitored && dismissed ? 0 : 1)
             }
         }
         #endif
@@ -107,8 +112,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                                                           name: NSWorkspace.didWakeNotification, object: nil)
     }
 
+    func popoverDidShow(_ notification: Notification) {
+        guard outsideClickMonitor == nil else { return }
+        // Global mouse monitors skip our own windows, including the settings menu.
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] _ in
+            self?.dismissPanel()
+        }
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        dismissPanel()
+    }
+
+    private func dismissPanel() {
+        if popover.isShown { popover.performClose(nil) }
+    }
+
     func popoverDidClose(_ notification: Notification) {
-        if !model.connecting { model.editing = false }
+        if let monitor = outsideClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            outsideClickMonitor = nil
+        }
+        model.editing = false
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

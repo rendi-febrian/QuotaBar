@@ -3,12 +3,22 @@ import XCTest
 
 final class ServerTests: XCTestCase {
     func testAddress() throws {
-        for url in ["http://example.org", "https://user:password@example.org", "file:///tmp/test",
-                    "https://example.org?token=x", "http://localhost.example.com", "http://127.0.0.1@example.org"] {
+        for url in ["ftp://example.org", "http://host:65536", "https://user:password@example.org", "file:///tmp/test",
+                    "https://example.org?token=x", "http://example.org/#fragment", "http://127.0.0.1@example.org"] {
             XCTAssertThrowsError(try Server(url))
         }
         XCTAssertEqual(try Server("https://example.org/prefix/dashboard/").base.absoluteString, "https://example.org/prefix")
         XCTAssertEqual(try Server("http://localhost:20128").base.host, "localhost")
+    }
+
+    func testHTTPWarning() throws {
+        for address in ["http://192.168.1.2:20128/dashboard", "http://router.example.org",
+                        "HTTP://localhost.example.org", "http://[fd00::1]:20128"] {
+            XCTAssertTrue(Server.isRemoteHTTP(try Server(address).base), address)
+        }
+        for address in ["http://localhost:20128", "http://127.0.0.1", "http://[::1]", "https://router.example.org"] {
+            XCTAssertFalse(Server.isRemoteHTTP(try Server(address).base), address)
+        }
     }
 
     func testAccounts() throws {

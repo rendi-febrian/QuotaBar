@@ -104,9 +104,15 @@ struct Panel: View {
             Image(systemName: "gauge.with.dots.needle.67percent").font(.system(size: 17, weight: .medium))
             Text("QuotaBar").font(.system(size: 16, weight: .bold))
             Button { edit() } label: {
-                Label(model.server?.base.host ?? "9Router lokal", systemImage: model.server == nil ? "desktopcomputer" : "network")
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                    .lineLimit(1).truncationMode(.middle)
+                if let url = model.server?.base, Server.isRemoteHTTP(url) {
+                    Label("HTTP · " + (url.host ?? ""), systemImage: "lock.open")
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(.orange)
+                        .lineLimit(1).truncationMode(.middle)
+                } else {
+                    Label(model.server?.base.host ?? "9Router lokal", systemImage: model.server == nil ? "desktopcomputer" : "network")
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
             }.buttonStyle(.plain).help("Koneksi 9Router")
             Spacer()
             Button { model.masked.toggle() } label: {

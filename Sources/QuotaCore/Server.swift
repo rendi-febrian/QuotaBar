@@ -4,7 +4,7 @@ public enum ServerError: Error, Sendable, Equatable {
     case address, login, forbidden, throttled, invalid, network, http(Int)
     public var message: String {
         switch self {
-        case .address: "Gunakan HTTPS atau HTTP di localhost."
+        case .address: "Masukkan URL HTTP atau HTTPS tanpa kredensial, kueri, atau fragmen."
         case .login: "Masuk lewat Koneksi 9Router."
         case .forbidden: "Akses ditolak. Periksa izin dashboard."
         case .throttled: "Terlalu banyak permintaan. Coba lagi nanti."
@@ -21,16 +21,26 @@ public final class Server: Sendable {
     public let base: URL
     private let session: URLSession
 
-    public init(_ address: String) throws {
+    public static func endpoint(_ address: String) throws -> URL {
         guard var parts = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
               let host = parts.host?.lowercased(), !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
-              parts.scheme == "https" || (parts.scheme == "http" && ["localhost","127.0.0.1","[::1]"].contains(host))
+              let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              (1...65535).contains(parts.port ?? 80)
         else { throw ServerError.address }
+        parts.scheme = scheme
         while parts.path.hasSuffix("/") { parts.path.removeLast() }
         if parts.path.hasSuffix("/dashboard") { parts.path.removeLast("/dashboard".count) }
         guard let url = parts.url else { throw ServerError.address }
-        base = url
+        return url
+    }
+
+    public static func isRemoteHTTP(_ url: URL) -> Bool {
+        url.scheme == "http" && !["localhost", "127.0.0.1", "[::1]", "::1"].contains(url.host?.lowercased() ?? "")
+    }
+
+    public init(_ address: String) throws {
+        base = try Self.endpoint(address)
         // Isolated cookie jar for one router. No password or session is written to disk.
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
