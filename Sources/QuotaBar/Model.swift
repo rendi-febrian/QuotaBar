@@ -14,7 +14,8 @@ final class Model: ObservableObject {
     @Published var directMessage: String?
     private var loginTask: Task<Void, Never>?
     var canCancel: Bool { loginTask != nil }
-    @Published var editing = false { didSet { resizePanel?() } }
+    enum Page { case dashboard, settings, connection, connectionFromSettings }
+    @Published var page = Page.dashboard { didSet { resizePanel?() } }
     @Published var connecting = false
     @Published var connectionError: String?
     @Published var rows: [Reading] = []
@@ -53,7 +54,7 @@ final class Model: ObservableObject {
     func tick(open: Bool) {
         let date = Date()
         if open { now = date }
-        guard !editing, !connecting else { return }
+        guard page == .dashboard, !connecting else { return }
         let elapsed = date.timeIntervalSince(lastAttempt ?? .distantPast)
         if elapsed >= Double(interval * 60) || (elapsed >= 30 && (nextReset ?? .distantFuture) <= date) {
             refresh()
@@ -73,7 +74,7 @@ final class Model: ObservableObject {
         guard !loading, !connecting else { return }
         if !direct { rows = [] }
         useDirect()
-        editing = false
+        page = .dashboard
         updateBar?()
         refresh()
     }
@@ -100,7 +101,7 @@ final class Model: ObservableObject {
                 }
                 useDirect()
                 directMessage = nil
-                editing = false
+                page = .dashboard
             } catch {
                 if existing == nil { try? await Direct.remove(profile) }
                 directMessage = Task.isCancelled ? nil : (error as? Issue ?? .network).message
@@ -153,7 +154,7 @@ final class Model: ObservableObject {
                 lastAttempt = updated
                 now = Date()
                 error = nil
-                editing = false
+                page = .dashboard
                 updateBar?()
             } catch let reason as ServerError {
                 connectionError = reason == .login && !password.isEmpty

@@ -79,7 +79,7 @@ async function openAI() {
   if (action === 'logout') return {ok:await run(file,['logout'])};
   if (login && !await run(file,['login'])) return {error:'login'};
   const call = rpc(file,['app-server']);
-  await call({id:1,method:'initialize',params:{clientInfo:{name:'quotabar',title:'QuotaBar',version:'1.2.0'}}},1);
+  await call({id:1,method:'initialize',params:{clientInfo:{name:'quotabar',title:'QuotaBar',version:'1.2.1'}}},1);
   await call({method:'initialized'});
   const {account} = await call({id:2,method:'account/read',params:{refreshToken:false}},2) ?? {};
   if (!account || account.type !== 'chatgpt') return {error:'login'};

@@ -25,8 +25,8 @@ enum Preview {
                               weekly: QuotaWindow(remaining: Double(99 - i * 10), reset: Date().addingTimeInterval(Double(92000 * i + 7500))))
             return Reading(account: account, result: .success(usage))
         }
-        for (index, scheme) in [ColorScheme.light, .dark, .dark, .dark].enumerated() {
-            model.editing = index >= 2
+        for (index, scheme) in [ColorScheme.light, .dark, .dark, .dark, .dark, .light].enumerated() {
+            model.page = index >= 4 ? .settings : index >= 2 ? .connection : .dashboard
             if index == 2 { model.server = try? Server("http://192.168.1.10:20128") }
             if index == 3 { model.direct = true }
             let panel = Panel(model: model).background(scheme == .light ? Color.white : Color(white: 0.15))
@@ -39,7 +39,8 @@ enum Preview {
             view.layoutSubtreeIfNeeded()
             if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                 view.cacheDisplay(in: view.bounds, to: rep)
-                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: ".build/\(index == 2 ? "connection" : index == 3 ? "direct" : String(describing: scheme)).png"))
+                let filename = ["light", "dark", "connection", "direct", "settings-dark", "settings-light"][index]
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: ".build/\(filename).png"))
             }
         }
     }

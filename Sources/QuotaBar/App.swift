@@ -56,6 +56,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         }
         let menu = NSMenu()
+        let applicationItem = NSMenuItem()
+        let applicationMenu = NSMenu()
+        applicationMenu.addItem(withTitle: "Keluar dari QuotaBar", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        applicationItem.submenu = applicationMenu
+        menu.addItem(applicationItem)
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
@@ -66,7 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         menu.addItem(editItem)
         NSApp.mainMenu = menu
         popover.delegate = self
-        popover.behavior = .transient
+        // Resizing a transient popover during navigation can make AppKit dismiss it.
+        // Outside clicks and application deactivation are handled below.
+        popover.behavior = .applicationDefined
         popover.animates = false
         let hosting = NSHostingController(rootView: Panel(model: model))
         hosting.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
@@ -99,11 +106,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 let size = popover.contentSize
                 print("Panel:", popover.isShown, size, popover.contentViewController?.view.bounds.size as Any)
                 let passed = popover.isShown && size.width >= 420 && size.height > 200
-                model.editing = true
-                try? await Task.sleep(for: .milliseconds(450))
+                // Exercise actual hit testing in the status panel on the first click.
+                @MainActor func click(_ x: CGFloat, _ top: CGFloat) async {
+                    guard let view = popover.contentViewController?.view, let window = view.window else { return }
+                    let location = view.convert(NSPoint(x: x, y: view.isFlipped ? top : view.bounds.height - top), to: nil)
+                    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                        let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                            context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                        NSApp.postEvent(event, atStart: false)
+                    }
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+                await click(size.width - 30, 24)
                 let settings = popover.contentSize
-                print("Connection:", settings)
-                model.editing = false
+                print("First click:", model.page, settings)
+                guard model.page == .settings, popover.isShown else { exit(2) }
+                await click(170, 79)
+                guard model.page == .connectionFromSettings, popover.isShown else { exit(3) }
+                await click(31, 31)
+                guard model.page == .settings, popover.isShown else { exit(4) }
+                await click(29, 29)
+                guard model.page == .dashboard else { exit(5) }
                 try? await Task.sleep(for: .milliseconds(450))
                 print("Restored:", popover.contentSize)
                 let valid = settings.height > 210 && settings.height < size.height && popover.contentSize == size
@@ -122,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func popoverDidShow(_ notification: Notification) {
         guard outsideClickMonitor == nil else { return }
-        // Global mouse monitors skip our own windows, including the settings menu.
+        // The monitor only sees clicks delivered to other apps.
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { [weak self] _ in
@@ -143,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             NSEvent.removeMonitor(monitor)
             outsideClickMonitor = nil
         }
-        model.editing = false
+        model.page = .dashboard
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

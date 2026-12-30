@@ -2,9 +2,15 @@
 
 Aplikasi menu bar macOS 14+ untuk memantau kuota akun AI secara langsung atau melalui 9Router. Setiap baris menunjukkan nama akun, provider, paket bila tersedia, dan sisa kuota. Arahkan kursor ke bar untuk tanggal dan jam reset. Durasi memakai h untuk hari, j untuk jam, dan m untuk menit. Ikon petir menandai akun terakhir yang dipakai saat data dibaca.
 
+## Instalasi
+
+[Unduh QuotaBar untuk macOS](https://github.com/rendi-febrian/QuotaBar/releases/latest) untuk Apple Silicon dan Intel. Buka berkas DMG, seret QuotaBar ke Applications, lalu jalankan aplikasi dari sana. Klik ikon meter di menu bar. QuotaBar tidak menampilkan ikon di Dock.
+
+Klik roda gigi atau tekan ⌘, untuk melihat pengaturan, informasi aplikasi, dan versi. Tombol kembali mengembalikan halaman sebelumnya di panel yang sama.
+
 ## Koneksi
 
-Klik label sumber di sebelah QuotaBar atau pilih **Koneksi akun…** dari roda gigi. Satu sumber aktif dalam satu waktu.
+Klik label sumber di sebelah QuotaBar atau pilih **Koneksi akun** di Pengaturan. Satu sumber aktif dalam satu waktu.
 
 ### Tanpa 9Router
 
@@ -50,3 +56,9 @@ open dist/QuotaBar.app
 Build memakai tanda tangan ad hoc lokal. Untuk memeriksa mode database lokal tanpa mencetak email atau token, jalankan `dist/QuotaBar.app/Contents/MacOS/QuotaBar --check`. Ini meminta kuota langsung ke OpenAI.
 
 Pengujian otomatis menggunakan data contoh dan server sementara di loopback. Untuk pratinjau dengan akun fiktif, gunakan `swift run QuotaBar --preview`. Hasilnya ada di .build/light.png dan .build/dark.png.
+
+## Pengemasan DMG
+
+Untuk membuat DMG dari aplikasi yang sudah ditandatangani dengan Developer ID dan memiliki tiket notarisasi Apple, pasang `dmgbuild` dan `Pillow` di lingkungan Python terpisah lalu jalankan `Scripts/dmg.sh /path/to/QuotaBar.app`. Skrip memverifikasi aplikasi, membuat DMG, dan menghitung SHA-256.
+
+© 2026 Rendi Febrian

@@ -26,9 +26,18 @@ struct ConnectionView: View {
         !model.loading && !model.connecting && (!useAPI || !address.isEmpty) && (!remoteHTTP || allowHTTP)
     }
 
+    private func back() {
+        model.page = model.page == .connectionFromSettings ? .settings : .dashboard
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label("Koneksi akun", systemImage: "network").font(.headline)
+            HStack {
+                Button { back() } label: {
+                    Image(systemName: "chevron.left").frame(width: 22, height: 22)
+                }.buttonStyle(.plain).help("Kembali").keyboardShortcut(.cancelAction)
+                Text("Koneksi akun").font(.system(size: 16, weight: .bold))
+            }
             Picker("Sumber", selection: $source) {
                 Text("Langsung").tag(Source.direct)
                 Text("Database lokal").tag(Source.database)
@@ -83,7 +92,7 @@ struct ConnectionView: View {
                 if model.canCancel {
                     Button("Batalkan login") { model.cancelLogin() }
                 } else {
-                    Button("Tutup") { model.editing = false }.keyboardShortcut(.cancelAction)
+                    Button("Kembali") { back() }
                     if source != .direct || !model.direct && !model.profiles.isEmpty {
                         Button(source == .direct ? "Tampilkan akun" : "Hubungkan") { connect() }
                             .keyboardShortcut(.defaultAction)

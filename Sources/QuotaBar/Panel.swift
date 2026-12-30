@@ -14,8 +14,11 @@ struct Panel: View {
     @State private var expanded: Set<String> = []
 
     var body: some View {
-        if model.editing { ConnectionView(model: model) }
-        else { dashboard }
+        switch model.page {
+        case .dashboard: dashboard
+        case .settings: SettingsView(model: model)
+        case .connection, .connectionFromSettings: ConnectionView(model: model)
+        }
     }
 
     private var dashboard: some View {
@@ -95,7 +98,7 @@ struct Panel: View {
 
     private func edit() {
         model.connectionError = nil
-        model.editing = true
+        model.page = .connection
     }
 
     private func rowHeight(_ row: Reading) -> CGFloat {
@@ -133,26 +136,10 @@ struct Panel: View {
             Button { model.masked.toggle() } label: {
                 Image(systemName: model.masked ? "eye.slash" : "eye").frame(width: 24, height: 24)
             }.buttonStyle(.plain).help(model.masked ? "Tampilkan email" : "Samarkan email")
-            Menu {
-                Button("Koneksi akun…") { edit() }
-                Divider()
-                Picker("Tampilan menu bar", selection: $model.metric) {
-                    Text("Rata-rata sisa 5 jam").tag("session")
-                    Text("Rata-rata sisa 7 hari").tag("weekly")
-                    Text("Ikon saja").tag("icon")
-                }
-                Picker("Perbarui setiap", selection: $model.interval) {
-                    ForEach([1, 5, 10, 15, 30], id: \.self) { Text("\($0) menit").tag($0) }
-                }
-                Button { model.toggleLogin() } label: {
-                    if model.login { Label("Buka saat login", systemImage: "checkmark") }
-                    else { Text("Buka saat login") }
-                }
-                Divider()
-                Button("Keluar dari QuotaBar") { NSApp.terminate(nil) }.keyboardShortcut("q")
-            } label: {
-                Image(systemName: "gearshape").frame(width: 24, height: 24)
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Pengaturan")
+            Button { model.page = .settings } label: {
+                Image(systemName: "gearshape").frame(width: 24, height: 24).contentShape(Rectangle())
+            }.buttonStyle(.plain).keyboardShortcut(",").help("Pengaturan")
+                .accessibilityLabel("Pengaturan").accessibilityIdentifier("openSettings")
         }.padding(.horizontal, 18).padding(.vertical, 12)
     }
 
