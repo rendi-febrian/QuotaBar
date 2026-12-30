@@ -27,9 +27,9 @@ struct SettingsView: View {
                 }.buttonStyle(.plain)
                 Divider()
                 HStack {
-                    Label("Samarkan nama dan email", systemImage: "eye.slash")
+                    Label("Samarkan akun di dashboard", systemImage: "eye.slash")
                     Spacer()
-                    Toggle("Samarkan nama dan email", isOn: $model.masked).labelsHidden()
+                    Toggle("Samarkan akun di dashboard", isOn: $model.masked).labelsHidden()
                 }
                 HStack {
                     Label("Buka saat login", systemImage: "power")

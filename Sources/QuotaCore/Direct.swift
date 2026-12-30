@@ -91,6 +91,7 @@ public enum Direct {
         if let error = object["error"] as? String {
             switch error {
             case "login": throw Issue.reconnect
+            case "tooOften": throw Issue.tooOften
             case "timeout": throw Issue.timeout
             case "tool","missing","install": throw Issue.tool
             default: throw Issue.network
@@ -133,5 +134,74 @@ public enum Direct {
         guard FileManager.default.fileExists(atPath: dir.path) else { return }
         if profile.provider != .gemini { _ = try? await invoke(profile, action: "logout") }
         try FileManager.default.removeItem(at: dir)
+    }
+}
+
+/// Only presentation-safe fields cross into the connection list.
+public struct ProfileIdentity: Sendable, Equatable {
+    public let displayName: String?
+    public let maskedEmail: String?
+
+    public init(name: String?, email: String?) {
+        let clean = name?.split(whereSeparator: \.isWhitespace).joined(separator: " ") ?? ""
+        let local = email?.split(separator: "@").first.map(String.init)
+        if clean.isEmpty || clean.contains("@") || clean.lowercased() == local?.lowercased() {
+            displayName = nil
+        } else {
+            displayName = String(clean.prefix(100))
+        }
+        maskedEmail = email.flatMap(Self.redact)
+    }
+
+    static func redact(_ address: String) -> String? {
+        let parts = address.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty,
+              !parts.contains(where: { $0.contains(where: \.isWhitespace) }) else { return nil }
+        // Even short local parts must not reveal a complete address.
+        let prefix = parts[0].prefix(min(4, parts[0].count - 1))
+        return "\(prefix)••••@\(parts[1])"
+    }
+
+    private struct Login: Decodable {
+        struct Tokens: Decodable { let id_token: String }
+        let tokens: Tokens
+    }
+    private struct Fields: Decodable {
+        let name: String?
+        let email: String?
+    }
+
+    /// Display metadata only. Authentication and token validation belong to the official client.
+    static func openAI(_ data: Data, currentEmail: String?) -> ProfileIdentity {
+        let fallback = ProfileIdentity(name: nil, email: currentEmail)
+        guard let login = try? JSONDecoder().decode(Login.self, from: data) else { return fallback }
+        let pieces = login.tokens.id_token.split(separator: ".", omittingEmptySubsequences: false)
+        guard pieces.count == 3 else { return fallback }
+        var encoded = pieces[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        encoded += String(repeating: "=", count: (4 - encoded.count % 4) % 4)
+        guard let decoded = Data(base64Encoded: encoded),
+              let fields = try? JSONDecoder().decode(Fields.self, from: decoded),
+              let email = fields.email, Self.redact(email) != nil,
+              currentEmail == nil || currentEmail?.lowercased() == email.lowercased() else { return fallback }
+        return ProfileIdentity(name: fields.name, email: email)
+    }
+}
+
+extension Direct {
+    public static func identities(for profiles: [Profile], readings: [Reading]) async -> [UUID: ProfileIdentity] {
+        var result: [UUID: ProfileIdentity] = [:]
+        for profile in profiles {
+            guard !Task.isCancelled else { break }
+            let raw = readings.first { $0.id == profile.key }?.account.name
+            let email = raw.flatMap { $0.contains("@") ? $0 : nil }
+            if profile.provider == .openai,
+               let data = try? Data(contentsOf: directory(profile).appendingPathComponent("auth.json")) {
+                result[profile.id] = ProfileIdentity.openAI(data, currentEmail: email)
+            } else {
+                result[profile.id] = ProfileIdentity(name: nil, email: email)
+            }
+        }
+        return result
     }
 }

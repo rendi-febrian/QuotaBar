@@ -20,6 +20,14 @@ struct QuotaBar {
         }
         let app = NSApplication.shared
         #if DEBUG
+        if CommandLine.arguments.contains("--check-identities") {
+            let model = Model()
+            await model.loadIdentities()
+            let metadata = model.identities.values
+            print("Profiles:", model.profiles.count, "Names:", metadata.filter { $0.displayName != nil }.count,
+                  "Masked addresses:", metadata.filter { $0.maskedEmail?.contains("••••@") == true }.count)
+            return
+        }
         if CommandLine.arguments.contains("--check-direct") {
             let profiles = Provider.allCases.map { Profile($0) }
             let results = await Direct.fetch(profiles)

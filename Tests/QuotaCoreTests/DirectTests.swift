@@ -33,4 +33,41 @@ final class DirectTests: XCTestCase {
             XCTAssertEqual($0 as? Issue, .reconnect)
         }
     }
+
+    func testNonAuthFailuresDoNotRequireLogin() throws {
+        for (code, expected) in ["tooOften": Issue.tooOften, "timeout": .timeout, "network": .network, "tool": .tool] {
+            XCTAssertThrowsError(try Direct.payload(Data("QUOTABAR {\"error\":\"\(code)\"}".utf8))) {
+                XCTAssertEqual($0 as? Issue, expected)
+            }
+        }
+        let data = Data(#"{"quotas":{"5h":{"remainingPercentage":0}}}"#.utf8)
+        let row = try Direct.reading(Profile(.openai), data: data)
+        XCTAssertFalse(row.ready(at: Date()))
+        XCTAssertNil(row.issue)
+    }
+
+    func testRedactedEmail() {
+        XCTAssertEqual(ProfileIdentity.redact("dimas+work@sub.example.org"), "dima••••@sub.example.org")
+        XCTAssertEqual(ProfileIdentity.redact("abcd@example.org"), "abc••••@example.org")
+        XCTAssertEqual(ProfileIdentity.redact("a@example.org"), "••••@example.org")
+        XCTAssertEqual(ProfileIdentity.redact("東京物語子@Example.org"), "東京物語••••@Example.org")
+        for invalid in ["abc", "foo@@example.org", "a b@somewhere", "@host", "local@"] {
+            XCTAssertNil(ProfileIdentity.redact(invalid))
+        }
+    }
+
+    func testLocalProfileMetadataIsOnlyForDisplay() throws {
+        let payload = Data(#"{"email":"amelia@example.org","name":"Amelia Putri"}"#.utf8)
+            .base64EncodedString().replacingOccurrences(of: "=", with: "")
+        let data = try JSONSerialization.data(withJSONObject: ["tokens":["id_token":"header.\(payload).test"]])
+        let info = ProfileIdentity.openAI(data, currentEmail: nil)
+        XCTAssertEqual(info.displayName, "Amelia Putri")
+        XCTAssertEqual(info.maskedEmail, "amel••••@example.org")
+        let changed = ProfileIdentity.openAI(data, currentEmail: "bobbi@example.org")
+        XCTAssertNil(changed.displayName)
+        XCTAssertEqual(changed.maskedEmail, "bobb••••@example.org")
+        XCTAssertNil(ProfileIdentity(name: "amelia@example.org", email: "amelia@example.org").displayName)
+        XCTAssertNil(ProfileIdentity(name: "Amelia", email: "amelia@example.org").displayName)
+        XCTAssertNil(ProfileIdentity.openAI(Data(), currentEmail: nil).displayName)
+    }
 }

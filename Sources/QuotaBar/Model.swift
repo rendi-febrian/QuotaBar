@@ -7,8 +7,13 @@ final class Model: ObservableObject {
     @Published var server = UserDefaults.standard.string(forKey: "server").flatMap { try? Server($0) }
     @Published var direct = UserDefaults.standard.object(forKey: "direct") as? Bool
         ?? (UserDefaults.standard.string(forKey: "server") == nil && !Direct.hasRouter)
-    @Published var profiles = (try? JSONDecoder().decode([Profile].self,
-        from: UserDefaults.standard.data(forKey: "profiles") ?? Data())) ?? [] {
+    init(previewProfiles: [Profile]? = nil) {
+        profiles = previewProfiles ?? (try? JSONDecoder().decode([Profile].self,
+            from: UserDefaults.standard.data(forKey: "profiles") ?? Data())) ?? []
+    }
+
+    @Published var identities: [UUID: ProfileIdentity] = [:]
+    @Published var profiles: [Profile] {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(profiles), forKey: "profiles") }
     }
     @Published var directMessage: String?
@@ -49,6 +54,15 @@ final class Model: ObservableObject {
             [row.usage?.session?.reset, row.usage?.weekly?.reset] + (row.usage?.other.map { $0.window?.reset } ?? [])
         }
             .compactMap { $0 }.filter { $0 > updated }.min()
+    }
+
+    func loadIdentities() async {
+        let snapshot = profiles
+        let info = await Direct.identities(for: snapshot, readings: direct ? rows : [])
+        guard !Task.isCancelled, profiles == snapshot else { return }
+        for (id, value) in info where value.maskedEmail != nil {
+            identities[id] = value
+        }
     }
 
     func tick(open: Bool) {
@@ -94,12 +108,14 @@ final class Model: ObservableObject {
             }
             do {
                 let row = try await Direct.signIn(profile)
+                identities[profile.id] = nil
                 if existing == nil { profiles.append(profile) }
                 let prior = direct ? rows : await Direct.fetch(profiles.filter { $0 != profile })
                 rows = profiles.compactMap { item in
                     item == profile ? row : prior.first { $0.id == item.key }
                 }
                 useDirect()
+                await loadIdentities()
                 directMessage = nil
                 page = .dashboard
             } catch {
@@ -125,6 +141,7 @@ final class Model: ObservableObject {
             do {
                 try await Direct.remove(profile)
                 profiles.removeAll { $0 == profile }
+                identities[profile.id] = nil
                 if direct { rows.removeAll { $0.id == profile.key } }
             } catch { directMessage = "Profil tidak bisa dihapus." }
         }
@@ -169,7 +186,10 @@ final class Model: ObservableObject {
         loading = true
         Task {
             do {
-                if direct { rows = await Direct.fetch(profiles) }
+                if direct {
+                    rows = await Direct.fetch(profiles)
+                    await loadIdentities()
+                }
                 else if let server { rows = try await server.fetch() }
                 else { rows = try await Client.fetch() }
                 updated = Date()

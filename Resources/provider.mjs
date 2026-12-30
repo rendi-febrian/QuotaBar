@@ -49,6 +49,17 @@ async function dependency(pkg, version, file) {
   return path;
 }
 
+// Keep diagnostic text inside this process. Only explicit auth failures prompt a new login.
+function failure(reason) {
+  const status = Number(reason?.response?.status ?? reason?.data?.statusCode ?? reason?.status ?? reason?.code);
+  const message = [reason?.response?.data?.error, reason?.code, reason?.message, reason?.error,
+    typeof reason === 'string' ? reason : ''].filter(v => typeof v === 'string').join(' ');
+  if (status === 429 || /\b(429|too many requests|rate_limit_exceeded)\b/i.test(message)) return 'tooOften';
+  if (status === 401 || /\b(401 unauthorized|http 401|status(?: code)?[: ]+401|unauthenticated|invalid_grant|invalid_token|token_expired|refresh_token_(?:expired|revoked|reused)|not logged in|please (?:log|sign) in again|authentication required)\b/i.test(message) ||
+      /\b(token|session|credentials?) (?:has |have |is |was )?(?:expired|revoked|invalid)\b/i.test(message)) return 'login';
+  return 'network';
+}
+
 function rpc(file, args) {
   const child = start(file,args);
   const lines = createInterface({input:child.stdout})[Symbol.asyncIterator]();
@@ -60,9 +71,14 @@ function rpc(file, args) {
       if (line.done) throw Error('closed');
       let reply;
       try { reply = JSON.parse(line.value); } catch { continue; }
-      if (reply.id === id && ('result' in reply || 'error' in reply)) return reply.result;
-      if (reply.type === 'control_response' && reply.response?.request_id === id)
+      if (reply?.id === id) {
+        if (reply.error) throw reply.error;
+        if ('result' in reply) return reply.result;
+      }
+      if (reply?.type === 'control_response' && reply.response?.request_id === id) {
+        if (reply.response.subtype === 'error' || reply.response.error) throw reply.response.error;
         return reply.response.response;
+      }
     }
   };
 }
@@ -79,10 +95,11 @@ async function openAI() {
   if (action === 'logout') return {ok:await run(file,['logout'])};
   if (login && !await run(file,['login'])) return {error:'login'};
   const call = rpc(file,['app-server']);
-  await call({id:1,method:'initialize',params:{clientInfo:{name:'quotabar',title:'QuotaBar',version:'1.2.1'}}},1);
+  await call({id:1,method:'initialize',params:{clientInfo:{name:'quotabar',title:'QuotaBar',version:'1.2.2'}}},1);
   await call({method:'initialized'});
   const {account} = await call({id:2,method:'account/read',params:{refreshToken:false}},2) ?? {};
-  if (!account || account.type !== 'chatgpt') return {error:'login'};
+  if (account === null) return {error:'login'};
+  if (account?.type !== 'chatgpt') return {error:'tool'};
   const result = await call({id:3,method:'account/rateLimits/read'},3);
   const limits = result?.rateLimitsByLimitId?.codex ?? result?.rateLimits;
   const quotas = {};
@@ -105,7 +122,13 @@ async function claude() {
   if (action === 'prepare') return {ok:true};
   if (action === 'logout') return {ok:await run(file,['auth','logout'])};
   if (login && !await run(file,['auth','login','--claudeai'])) return {error:'login'};
-  if (!await run(file,['auth','status','--json'])) return {error:'login'};
+  const status = start(file,['auth','status','--json']);
+  status.stdin.end();
+  let output = '';
+  for await (const chunk of status.stdout) output += chunk;
+  const info = JSON.parse(output);
+  if (info.loggedIn === false) return {error:'login'};
+  if (info.loggedIn !== true) return {error:'tool'};
   const call = rpc(file,['--print','--input-format','stream-json','--output-format','stream-json',
     '--verbose','--no-session-persistence','--tools','','--strict-mcp-config']);
   const request = (id, request) => call({type:'control_request',request_id:id,request},id);
@@ -116,7 +139,7 @@ async function claude() {
     if (Number.isFinite(window?.utilization))
       quotas[key] = percent(100-window.utilization,window.resets_at);
   }
-  return {email:init?.account?.email,plan:usage?.subscription_type ?? init?.account?.subscriptionType,quotas};
+  return {email:init?.account?.email ?? info.email,plan:usage?.subscription_type ?? init?.account?.subscriptionType,quotas};
 }
 
 async function google() {
@@ -126,9 +149,18 @@ async function google() {
   const g = await import(pathToFileURL(resolve(path)));
   const config = new g.Config({sessionId:randomUUID(),targetDir:home,cwd:home,model:'auto',
     interactive:false,acpMode:login,noBrowser:!login});
-  let client;
+  // CLI Core 0.74.1 wraps both an offline check and missing credentials in
+  // the same manual-auth error. Keep only the category of the original cause.
+  let client, cachedFailure;
+  const debug = console.debug;
+  console.debug = (label, reason) => {
+    if (label === 'Cached credentials are not valid:') cachedFailure = failure(reason);
+  };
   try { client = await g.getOauthClient(g.AuthType.LOGIN_WITH_GOOGLE,config); }
-  catch { return {error:'login'}; }
+  catch (error) {
+    if (error?.message?.startsWith('Manual authorization is required')) return {error:cachedFailure ?? 'login'};
+    throw error;
+  } finally { console.debug = debug; }
   const email = new g.UserAccountManager().getCachedGoogleAccount();
   try {
     const user = await g.setupUser(client,config);
@@ -142,10 +174,15 @@ async function google() {
       if (!quotas[key] || quotas[key].remainingPercentage > window.remainingPercentage) quotas[key] = window;
     }
     return {email,plan:user.userTierName ?? user.userTier,quotas};
-  } catch { return {email,quotas:{}}; }
+  } catch (error) {
+    // A valid account can lack Code Assist access. Preserve it on sign-in.
+    if (failure(error) === 'login') throw error;
+    if (login || error?.response?.status === 403) return {email,quotas:{}};
+    throw error;
+  }
 }
 
 try {
   const handler = {openai:openAI,claude,gemini:google}[provider];
   finish(await handler());
-} catch { finish({error:'network'}); }
+} catch (error) { finish({error:failure(error)}); }

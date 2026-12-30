@@ -6,6 +6,7 @@ struct ConnectionView: View {
     private enum Source { case direct, database, api }
     @State private var source: Source = .api
     @State private var removal: Profile?
+    @AppStorage("hideConnectionNames") private var hideNames = false
     private var useAPI: Bool { source == .api }
     @State private var address = ""
     @State private var password = ""
@@ -42,7 +43,7 @@ struct ConnectionView: View {
                 Text("Langsung").tag(Source.direct)
                 Text("Database lokal").tag(Source.database)
                 Text("API 9Router").tag(Source.api)
-            }.pickerStyle(.segmented).labelsHidden().disabled(model.connecting)
+            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: .infinity).disabled(model.connecting)
             if source == .direct {
                 directForm
             } else if useAPI {
@@ -83,26 +84,29 @@ struct ConnectionView: View {
             if let message = model.connectionError {
                 Label(message, systemImage: "exclamationmark.circle").foregroundStyle(.orange).font(.callout)
             }
-            HStack {
-                if (model.connecting && !model.canCancel) || model.loading {
-                    ProgressView().controlSize(.small)
-                    Text("Memeriksa koneksi…").font(.callout)
-                }
-                Spacer()
-                if model.canCancel {
-                    Button("Batalkan login") { model.cancelLogin() }
-                } else {
-                    Button("Kembali") { back() }
-                    if source != .direct || !model.direct && !model.profiles.isEmpty {
+            if model.connecting || model.loading || source != .direct || (!model.direct && !model.profiles.isEmpty) {
+                HStack {
+                    if (model.connecting && !model.canCancel) || model.loading {
+                        ProgressView().controlSize(.small)
+                        Text("Memeriksa koneksi…").font(.callout)
+                    }
+                    Spacer()
+                    if model.canCancel {
+                        Button("Batalkan login") { model.cancelLogin() }
+                    } else if source != .direct || !model.direct && !model.profiles.isEmpty {
                         Button(source == .direct ? "Tampilkan akun" : "Hubungkan") { connect() }
-                            .keyboardShortcut(.defaultAction)
+                            .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
                             .disabled(!canConnect)
                     }
                 }
             }
         }
         .padding(20).frame(width: 428).disabled(model.connecting && !model.canCancel)
+        .task(id: source) {
+            if source == .direct { await model.loadIdentities() }
+        }
         .onChange(of: source) { _, _ in
+            removal = nil
             password = ""
             allowHTTP = false
             model.connectionError = nil
@@ -111,52 +115,130 @@ struct ConnectionView: View {
     }
 
     @ViewBuilder private var directForm: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Tambah akun").fontWeight(.semibold)
-            ForEach(Provider.allCases, id: \.rawValue) { provider in
+        if !model.profiles.isEmpty {
+            VStack(spacing: 8) {
                 HStack {
-                    Image(systemName: "person.crop.circle").foregroundStyle(.secondary)
-                    Text(provider.title)
+                    Text("Akun terhubung").fontWeight(.semibold)
+                    Text("\(model.profiles.count)").font(.caption.weight(.semibold))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(.primary.opacity(0.08), in: Capsule())
                     Spacer()
-                    Button("Masuk…") { model.signIn(provider) }
-                        .disabled(!Direct.hasNode || model.loading || model.connecting)
-                }.frame(height: 24)
+                    Button { hideNames.toggle() } label: {
+                        Image(systemName: hideNames ? "eye.slash" : "eye").frame(width: 24, height: 20)
+                    }.buttonStyle(.plain).foregroundStyle(.secondary)
+                        .help(hideNames ? "Tampilkan nama akun" : "Sembunyikan nama akun")
+                        .accessibilityLabel(hideNames ? "Tampilkan nama akun" : "Sembunyikan nama akun")
+                }
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(Array(model.profiles.enumerated()), id: \.element.id) { index, profile in
+                            accountRow(profile, index: index)
+                                .frame(height: 67)
+                                .overlay(alignment: .bottom) {
+                                    if index + 1 < model.profiles.count { Divider().padding(.leading, 54) }
+                                }
+                        }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: min(CGFloat(model.profiles.count) * 67, 201))
+                .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 13))
+                .disabled(model.loading || model.connecting)
+            }
+        }
+        VStack(alignment: .leading, spacing: 9) {
+            Text("Tambah akun").fontWeight(.semibold)
+            HStack(spacing: 8) {
+                ForEach(Provider.allCases, id: \.rawValue) { provider in
+                    Button { model.signIn(provider) } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: provider.symbol).foregroundStyle(provider.tint)
+                            Text(provider.shortTitle).font(.system(size: 12, weight: .medium))
+                            Image(systemName: "plus").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help("Masuk dengan " + provider.title)
+                    .accessibilityLabel("Masuk dengan " + provider.title)
+                    .disabled(!Direct.hasNode || model.loading || model.connecting)
+                }
             }
             if !Direct.hasNode {
                 Link("Pasang Node.js 22+ dan npm", destination: URL(string: "https://nodejs.org/en/download")!)
             }
-            Text("Masuk lewat browser. Saat pertama dipakai, QuotaBar dapat mengunduh alat resmi provider lewat npm. Gemini memerlukan akses Code Assist.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("Login lewat browser. Alat resmi diunduh via npm saat diperlukan. Gemini memerlukan akses Code Assist.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        if !model.profiles.isEmpty {
-            Divider()
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(model.profiles) { profile in
-                        HStack {
-                            if removal == profile {
-                                Text("Hapus profil lokal?").font(.callout)
-                                Spacer()
-                                Button("Batal") { removal = nil }
-                                Button("Hapus", role: .destructive) {
-                                    removal = nil
-                                    model.disconnect(profile)
-                                }
-                            } else {
-                                let name = model.rows.first { $0.id == profile.key }?.account.name
-                                Text(model.masked ? profile.label : name ?? profile.label)
-                                    .lineLimit(1).truncationMode(.middle)
-                                Spacer()
-                                Button("Masuk lagi") { model.signIn(profile.provider, existing: profile) }
-                                Button { removal = profile } label: { Image(systemName: "trash") }
-                                    .help("Hapus profil lokal")
-                            }
-                        }.frame(height: 32).controlSize(.small)
-                    }
+    }
+
+    private func accountRow(_ profile: Profile, index: Int) -> some View {
+        let provider = profile.provider
+        let identity = model.identities[profile.id]
+        let reading = model.direct ? model.rows.first { $0.id == profile.key } : nil
+        let plan = reading?.account.plan ?? ""
+        let name = hideNames ? nil : identity?.displayName
+        let title = name ?? "Akun \(index + 1)"
+        let subtitle = identity?.maskedEmail ?? "Email belum tersedia"
+        let initials = name?.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
+        return HStack(spacing: 10) {
+            ZStack {
+                Circle().fill(provider.tint.opacity(0.13))
+                if let initials {
+                    Text(initials).font(.system(size: 12, weight: .semibold, design: .rounded))
+                } else {
+                    Image(systemName: provider.symbol)
                 }
-            }.frame(height: min(128, CGFloat(model.profiles.count * 32)))
-                .disabled(model.loading || model.connecting)
-        }
+            }.foregroundStyle(provider.tint).frame(width: 34, height: 34).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: title).font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1).truncationMode(.tail).help(title)
+                Text(verbatim: subtitle).font(.system(size: 11.5)).lineLimit(1)
+                    .minimumScaleFactor(0.85).truncationMode(.middle).help(subtitle)
+                HStack(spacing: 4) {
+                    Text(provider.title)
+                    if !plan.isEmpty {
+                        Text("·")
+                        Text(plan.capitalized)
+                    }
+                    if reading?.issue == .reconnect {
+                        Text("·")
+                        Text("Sesi berakhir").foregroundStyle(.orange)
+                    }
+                }.font(.system(size: 10.5, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if removal == profile {
+                VStack(alignment: .trailing, spacing: 5) {
+                    Text("Hapus profil lokal?").font(.caption)
+                    HStack(spacing: 4) {
+                        Button("Batal") { removal = nil }
+                        Button("Hapus", role: .destructive) {
+                            removal = nil
+                            model.disconnect(profile)
+                        }
+                    }.controlSize(.small)
+                }
+            } else {
+                if reading?.issue == .reconnect {
+                    Button("Masuk lagi") { model.signIn(provider, existing: profile) }
+                        .controlSize(.small).disabled(!Direct.hasNode)
+                        .help("Sesi tidak berlaku. Masuk lagi dengan akun ini.")
+                } else if reading?.usage != nil {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        Text("Terhubung").foregroundStyle(.secondary)
+                    }.font(.system(size: 11, weight: .medium)).fixedSize()
+                } else if let issue = reading?.issue {
+                    Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+                        .help(issue.message).accessibilityLabel(issue.message)
+                }
+                Button { removal = profile } label: {
+                    Image(systemName: "trash").frame(width: 21, height: 24)
+                }.buttonStyle(.plain).foregroundStyle(.secondary)
+                    .help("Hapus profil lokal").accessibilityLabel("Hapus profil " + title)
+            }
+        }.padding(.horizontal, 11)
     }
 
     private func connect() {
@@ -164,5 +246,29 @@ struct ConnectionView: View {
         if source == .direct { model.selectDirect(); return }
         model.configure(address: useAPI ? address : nil, password: password)
         password = ""
+    }
+}
+
+private extension Provider {
+    var shortTitle: String {
+        switch self {
+        case .openai: "OpenAI"
+        case .gemini: "Gemini"
+        case .claude: "Claude"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .openai: "circle.hexagongrid.fill"
+        case .gemini: "sparkle"
+        case .claude: "sun.max.fill"
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .openai: .teal
+        case .gemini: .blue
+        case .claude: .orange
+        }
     }
 }
