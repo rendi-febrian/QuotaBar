@@ -5,6 +5,15 @@ import ServiceManagement
 @MainActor
 final class Model: ObservableObject {
     @Published var server = UserDefaults.standard.string(forKey: "server").flatMap { try? Server($0) }
+    @Published var direct = UserDefaults.standard.object(forKey: "direct") as? Bool
+        ?? (UserDefaults.standard.string(forKey: "server") == nil && !Direct.hasRouter)
+    @Published var profiles = (try? JSONDecoder().decode([Profile].self,
+        from: UserDefaults.standard.data(forKey: "profiles") ?? Data())) ?? [] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(profiles), forKey: "profiles") }
+    }
+    @Published var directMessage: String?
+    private var loginTask: Task<Void, Never>?
+    var canCancel: Bool { loginTask != nil }
     @Published var editing = false { didSet { resizePanel?() } }
     @Published var connecting = false
     @Published var connectionError: String?
@@ -51,6 +60,75 @@ final class Model: ObservableObject {
         }
     }
 
+    private func useDirect() {
+        direct = true
+        UserDefaults.standard.set(true, forKey: "direct")
+        error = nil
+        updated = Date()
+        lastAttempt = updated
+        now = Date()
+    }
+
+    func selectDirect() {
+        guard !loading, !connecting else { return }
+        if !direct { rows = [] }
+        useDirect()
+        editing = false
+        updateBar?()
+        refresh()
+    }
+
+    func signIn(_ provider: Provider, existing: Profile? = nil) {
+        guard !connecting, !loading else { return }
+        let profile = existing ?? Profile(provider)
+        connecting = true
+        directMessage = "Menyiapkan \(provider.title). Lanjutkan login di browser."
+        connectionError = nil
+        loginTask = Task {
+            defer {
+                loginTask = nil
+                connecting = false
+                resizePanel?()
+                updateBar?()
+            }
+            do {
+                let row = try await Direct.signIn(profile)
+                if existing == nil { profiles.append(profile) }
+                let prior = direct ? rows : await Direct.fetch(profiles.filter { $0 != profile })
+                rows = profiles.compactMap { item in
+                    item == profile ? row : prior.first { $0.id == item.key }
+                }
+                useDirect()
+                directMessage = nil
+                editing = false
+            } catch {
+                if existing == nil { try? await Direct.remove(profile) }
+                directMessage = Task.isCancelled ? nil : (error as? Issue ?? .network).message
+            }
+        }
+        resizePanel?()
+    }
+
+    func cancelLogin() { loginTask?.cancel() }
+
+    func disconnect(_ profile: Profile) {
+        guard !connecting, !loading else { return }
+        connecting = true
+        directMessage = nil
+        Task {
+            defer {
+                connecting = false
+                resizePanel?()
+                updateBar?()
+            }
+            do {
+                try await Direct.remove(profile)
+                profiles.removeAll { $0 == profile }
+                if direct { rows.removeAll { $0.id == profile.key } }
+            } catch { directMessage = "Profil tidak bisa dihapus." }
+        }
+    }
+
     func configure(address: String?, password: String) {
         guard !loading, !connecting else { return }
         connecting = true
@@ -65,6 +143,9 @@ final class Model: ObservableObject {
                 let result: [Reading]
                 if let candidate { result = try await candidate.fetch(password: password) }
                 else { result = try await Client.fetch() }
+                direct = false
+                directMessage = nil
+                UserDefaults.standard.set(false, forKey: "direct")
                 server = candidate
                 UserDefaults.standard.set(candidate?.base.absoluteString, forKey: "server")
                 rows = result
@@ -87,7 +168,8 @@ final class Model: ObservableObject {
         loading = true
         Task {
             do {
-                if let server { rows = try await server.fetch() }
+                if direct { rows = await Direct.fetch(profiles) }
+                else if let server { rows = try await server.fetch() }
                 else { rows = try await Client.fetch() }
                 updated = Date()
                 error = nil

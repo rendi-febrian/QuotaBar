@@ -1,0 +1,151 @@
+// Run in a private, per-account working directory. Never forward raw CLI output.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, writeSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createInterface } from 'node:readline';
+import { randomUUID } from 'node:crypto';
+
+const [provider, action, tools] = process.argv.slice(2);
+const login = action === 'login';
+const home = process.cwd();
+process.umask(0o077);
+const children = new Set();
+function finish(value) {
+  for (const child of children) child.kill('SIGTERM');
+  writeSync(1, '\nQUOTABAR ' + JSON.stringify(value) + '\n');
+  process.exit(0);
+}
+process.on('SIGTERM', () => finish({error:'cancelled'}));
+process.on('SIGINT', () => finish({error:'cancelled'}));
+setTimeout(() => finish({error:'timeout'}), login ? 420000 : 45000).unref();
+function start(file, args, options = {}) {
+  const child = spawn(file, args, {stdio:['pipe','pipe','ignore'], ...options});
+  children.add(child);
+  child.once('close', () => children.delete(child));
+  child.on('error', () => finish({error:'tool'}));
+  return child;
+}
+function run(file, args, options) {
+  return new Promise(resolve => {
+    const child = start(file, args, options);
+    child.stdin.end();
+    child.stdout.resume();
+    child.once('close', code => resolve(code === 0));
+  });
+}
+
+async function dependency(pkg, version, file) {
+  const dir = join(tools, provider + '-' + version + '-' + process.arch);
+  const path = join(dir,'node_modules',pkg,file);
+  if (!existsSync(path)) {
+    if (!login && action !== 'prepare') finish({error:'missing'});
+    mkdirSync(dir, {recursive:true, mode:0o700});
+    const ok = await run('npm', ['install','--prefix',dir,'--ignore-scripts','--no-audit',
+      '--no-fund','--no-save','--registry=https://registry.npmjs.org',pkg + '@' + version],
+      {cwd:dir,env:{...process.env,HOME:tools}});
+    if (!ok || !existsSync(path)) finish({error:'install'});
+  }
+  return path;
+}
+
+function rpc(file, args) {
+  const child = start(file,args);
+  const lines = createInterface({input:child.stdout})[Symbol.asyncIterator]();
+  return async (message, id) => {
+    child.stdin.write(JSON.stringify(message) + '\n');
+    if (!id) return;
+    while (true) {
+      const line = await lines.next();
+      if (line.done) throw Error('closed');
+      let reply;
+      try { reply = JSON.parse(line.value); } catch { continue; }
+      if (reply.id === id && ('result' in reply || 'error' in reply)) return reply.result;
+      if (reply.type === 'control_response' && reply.response?.request_id === id)
+        return reply.response.response;
+    }
+  };
+}
+
+function percent(value, resetAt) {
+  if (!Number.isFinite(value)) return undefined;
+  return {remainingPercentage:Math.max(0,Math.min(100,value)),resetAt};
+}
+
+async function openAI() {
+  process.env.CODEX_HOME = home;
+  const file = process.env.QUOTABAR_OPENAI || await dependency('@openai/codex','0.180.0','bin/codex.js');
+  if (action === 'prepare') return {ok:true};
+  if (action === 'logout') return {ok:await run(file,['logout'])};
+  if (login && !await run(file,['login'])) return {error:'login'};
+  const call = rpc(file,['app-server']);
+  await call({id:1,method:'initialize',params:{clientInfo:{name:'quotabar',title:'QuotaBar',version:'1.2.0'}}},1);
+  await call({method:'initialized'});
+  const {account} = await call({id:2,method:'account/read',params:{refreshToken:false}},2) ?? {};
+  if (!account || account.type !== 'chatgpt') return {error:'login'};
+  const result = await call({id:3,method:'account/rateLimits/read'},3);
+  const limits = result?.rateLimitsByLimitId?.codex ?? result?.rateLimits;
+  const quotas = {};
+  for (const key of ['primary','secondary']) {
+    const window = limits?.[key];
+    if (!Number.isFinite(window?.usedPercent)) continue;
+    const minutes = window.windowDurationMins;
+    const label = minutes === 300 ? '5h' : minutes === 10080 ? '7d' : minutes ? minutes+' menit' : key;
+    quotas[label] = percent(100-window.usedPercent, window.resetsAt);
+  }
+  return {email:account.email,plan:account.planType,quotas};
+}
+
+async function claude() {
+  process.env.CLAUDE_CONFIG_DIR = home;
+  process.env.DISABLE_AUTOUPDATER = '1';
+  process.env.DISABLE_TELEMETRY = '1';
+  const file = process.env.QUOTABAR_CLAUDE ||
+    await dependency('@anthropic-ai/claude-code-darwin-'+process.arch,'2.1.358','claude');
+  if (action === 'prepare') return {ok:true};
+  if (action === 'logout') return {ok:await run(file,['auth','logout'])};
+  if (login && !await run(file,['auth','login','--claudeai'])) return {error:'login'};
+  if (!await run(file,['auth','status','--json'])) return {error:'login'};
+  const call = rpc(file,['--print','--input-format','stream-json','--output-format','stream-json',
+    '--verbose','--no-session-persistence','--tools','','--strict-mcp-config']);
+  const request = (id, request) => call({type:'control_request',request_id:id,request},id);
+  const init = await request('1',{subtype:'initialize'});
+  const usage = await request('2',{subtype:'get_usage',skip_behaviors:true});
+  const quotas = {};
+  for (const [key,window] of Object.entries(usage?.rate_limits ?? {})) {
+    if (Number.isFinite(window?.utilization))
+      quotas[key] = percent(100-window.utilization,window.resets_at);
+  }
+  return {email:init?.account?.email,plan:usage?.subscription_type ?? init?.account?.subscriptionType,quotas};
+}
+
+async function google() {
+  process.env.GEMINI_CLI_HOME = home;
+  const path = await dependency('@google/gemini-cli-core','0.74.1','dist/index.js');
+  if (action === 'prepare' || action === 'logout') return {ok:true};
+  const g = await import(pathToFileURL(resolve(path)));
+  const config = new g.Config({sessionId:randomUUID(),targetDir:home,cwd:home,model:'auto',
+    interactive:false,acpMode:login,noBrowser:!login});
+  let client;
+  try { client = await g.getOauthClient(g.AuthType.LOGIN_WITH_GOOGLE,config); }
+  catch { return {error:'login'}; }
+  const email = new g.UserAccountManager().getCachedGoogleAccount();
+  try {
+    const user = await g.setupUser(client,config);
+    const service = new g.CodeAssistServer(client,user.projectId);
+    const {buckets} = await service.retrieveUserQuota({project:user.projectId});
+    const quotas = {};
+    for (const bucket of buckets ?? []) {
+      if (!Number.isFinite(bucket.remainingFraction)) continue;
+      const key = bucket.modelId || bucket.tokenType || 'Gemini';
+      const window = percent(100*bucket.remainingFraction,bucket.resetTime);
+      if (!quotas[key] || quotas[key].remainingPercentage > window.remainingPercentage) quotas[key] = window;
+    }
+    return {email,plan:user.userTierName ?? user.userTier,quotas};
+  } catch { return {email,quotas:{}}; }
+}
+
+try {
+  const handler = {openai:openAI,claude,gemini:google}[provider];
+  finish(await handler());
+} catch { finish({error:'network'}); }

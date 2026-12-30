@@ -71,11 +71,15 @@ public struct Usage: Sendable {
 }
 
 public enum Issue: Error, Sendable, Equatable {
+    case reconnect, timeout, tool
     case login, tooOften, format, network, server(Int), needsServer, unavailable
     public var message: String {
         switch self {
-        case .needsServer: "Pilih Koneksi 9Router untuk membaca kuota"
-        case .unavailable: "9Router tidak melaporkan kuota"
+        case .reconnect: "Login belum selesai atau kedaluwarsa. Masuk lagi."
+        case .timeout: "Waktu koneksi habis. Coba lagi."
+        case .tool: "Periksa Node.js, npm, dan koneksi internet."
+        case .needsServer: "Pilih API 9Router untuk membaca kuota"
+        case .unavailable: "Provider tidak melaporkan kuota"
         case .login: "Cek login di 9Router"
         case .tooOften: "Terlalu sering, coba lagi nanti"
         case .format: "Format kuota tidak dikenal"

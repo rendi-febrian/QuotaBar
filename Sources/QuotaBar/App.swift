@@ -20,6 +20,13 @@ struct QuotaBar {
         }
         let app = NSApplication.shared
         #if DEBUG
+        if CommandLine.arguments.contains("--check-direct") {
+            let profiles = Provider.allCases.map { Profile($0) }
+            let results = await Direct.fetch(profiles)
+            for row in results { print(row.account.providerName, row.issue?.message ?? "OK") }
+            for profile in profiles { try? await Direct.remove(profile) }
+            exit(results.allSatisfy { $0.issue == .reconnect } ? 0 : 1)
+        }
         if CommandLine.arguments.contains("--preview") {
             Preview.render()
             return
@@ -60,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         NSApp.mainMenu = menu
         popover.delegate = self
         popover.behavior = .transient
+        popover.animates = false
         let hosting = NSHostingController(rootView: Panel(model: model))
         hosting.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
         popover.contentViewController = hosting
@@ -103,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 applicationDidResignActive(Notification(name: NSApplication.didResignActiveNotification))
                 try? await Task.sleep(for: .milliseconds(450))
                 let dismissed = !popover.isShown && outsideClickMonitor == nil
-                print("Monitored:", monitored, "Dismissed:", dismissed)
+                print("Monitored:", monitored, "Dismissed:", dismissed, "shown:", popover.isShown, "monitor:", outsideClickMonitor != nil)
                 exit(passed && valid && monitored && dismissed ? 0 : 1)
             }
         }
@@ -127,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func dismissPanel() {
-        if popover.isShown { popover.performClose(nil) }
+        if popover.isShown { popover.close() }
     }
 
     func popoverDidClose(_ notification: Notification) {
@@ -157,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let summary = model.summary
         let weekly = model.metric == "weekly"
         let iconOnly = model.metric == "icon"
-        let failed = model.error != nil || (model.updated != nil && model.rows.isEmpty)
+        let failed = model.error != nil || (!model.direct && model.updated != nil && model.rows.isEmpty)
         let value = weekly ? summary.weekly : summary.session
         let symbol = failed || summary.errors > 0 ? "exclamationmark.circle" : "gauge.with.dots.needle.67percent"
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "QuotaBar")

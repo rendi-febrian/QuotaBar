@@ -1,10 +1,26 @@
 # QuotaBar
 
-Aplikasi menu bar macOS 14+ untuk memantau akun aktif 9Router. Setiap baris menunjukkan nama akun, provider, paket bila tersedia, dan sisa kuota. Arahkan kursor ke bar untuk tanggal dan jam reset. Durasi memakai h untuk hari, j untuk jam, dan m untuk menit. Ikon petir menandai akun terakhir yang dipakai saat data dibaca.
+Aplikasi menu bar macOS 14+ untuk memantau kuota akun AI secara langsung atau melalui 9Router. Setiap baris menunjukkan nama akun, provider, paket bila tersedia, dan sisa kuota. Arahkan kursor ke bar untuk tanggal dan jam reset. Durasi memakai h untuk hari, j untuk jam, dan m untuk menit. Ikon petir menandai akun terakhir yang dipakai saat data dibaca.
 
 ## Koneksi
 
-Klik label sumber di sebelah QuotaBar atau pilih **Koneksi 9Router…** dari roda gigi.
+Klik label sumber di sebelah QuotaBar atau pilih **Koneksi akun…** dari roda gigi. Satu sumber aktif dalam satu waktu.
+
+### Tanpa 9Router
+
+Pilih **Langsung**, lalu **Masuk…** di samping provider. Selesaikan otorisasi di browser dan buka kembali menu bar. Ulangi untuk akun lain. Login berhasil akan mengaktifkan mode Langsung. Untuk kembali ke akun 9Router, pilih tab Database lokal atau API 9Router dan klik **Hubungkan**.
+
+Mode ini membutuhkan [Node.js 22+ dan npm](https://nodejs.org/en/download). Gunakan installer macOS atau Homebrew. Saat pertama masuk, [provider.mjs](Resources/provider.mjs) mengunduh paket resmi yang diperlukan dari npm ke folder aplikasi. Pengunduhan bisa mencapai ratusan MB. Pembacaan kuota tidak mengirim prompt.
+
+| Provider | Login dan kuota |
+| --- | --- |
+| OpenAI | Login browser melalui CLI resmi. [App Server](https://developers.openai.com/codex/app-server/) memberikan kuota langganan akun yang didukung. |
+| Google Gemini | [Gemini CLI Core](https://geminicli.com/docs/get-started/authentication/) menangani login Google dan batas per model. Perlu akun yang memenuhi syarat Code Assist. Akun personal yang dialihkan ke Antigravity atau akun organisasi yang memerlukan project tertentu mungkin tidak melaporkan kuota. |
+| Claude Code | [Claude Code](https://code.claude.com/docs/en/authentication) menangani login. QuotaBar meminta ringkasan kuota lewat perintah kontrol `get_usage` tanpa memindai riwayat percakapan. Informasi bergantung pada paket dan versi alat. |
+
+Setiap profil punya direktori terpisah di `~/Library/Application Support/QuotaBar/Profiles`. Alat resmi mengelola sesi di Mac, termasuk file kredensial atau Keychain. Jangan bagikan direktori profil. QuotaBar menyimpan ID profil dan provider di preferensi. Ikon tempat sampah menghapus profil lokal. Untuk mencabut akses sepenuhnya, periksa juga pengaturan keamanan akun provider.
+
+### Melalui 9Router
 
 - **Database lokal** membaca tabel providerConnections di ~/.9router/db/data.sqlite secara read-only. Semua akun aktif terdaftar. Mode ini mendukung pembacaan langsung kuota langganan OpenAI memakai token aktif dan ID workspace. Token provider lain tidak dibaca. Login dan pembaruan token dikelola 9Router.
 - **API 9Router** membaca kuota lintas provider dari dashboard lokal atau server lain. Masukkan URL dasar dashboard, misalnya https://router.example.org, dan sandi dashboard jika diperlukan. Untuk Mac ini, klik **Gunakan 9Router di Mac ini**. Klik **Hubungkan**. Mode ini membutuhkan akses API dashboard. Login khusus SSO belum tersedia.
@@ -26,6 +42,7 @@ Dengan Swift 6 dan Xcode, jalankan dari folder proyek.
 
 ```sh
 swift test
+node --test Scripts/provider.test.mjs
 Scripts/build.sh
 open dist/QuotaBar.app
 ```

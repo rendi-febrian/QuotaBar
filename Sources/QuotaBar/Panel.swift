@@ -21,15 +21,27 @@ struct Panel: View {
     private var dashboard: some View {
         VStack(spacing: 0) {
             header
+            if let message = model.directMessage {
+                HStack {
+                    if model.connecting { ProgressView().controlSize(.small) }
+                    Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    if model.canCancel { Button("Batal") { model.cancelLogin() } }
+                    else { Button("Tutup") { model.directMessage = nil; model.resizePanel?() } }
+                }.controlSize(.small).padding(.horizontal).padding(.bottom, 8)
+            }
             if let error = model.error { warning(error) }
             if let message = model.loginMessage { warning(message) }
             if model.rows.isEmpty {
                 VStack(spacing: 10) {
-                    if model.loading { ProgressView().controlSize(.small) }
-                    else { Image(systemName: "person.2").font(.title).foregroundStyle(.secondary) }
-                    Text(model.loading ? "Memeriksa kuota…" : model.error == nil
-                         ? "Belum ada akun aktif di 9Router." : "Periksa Koneksi 9Router.")
-                        .foregroundStyle(.secondary)
+                    if model.loading {
+                        ProgressView().controlSize(.small)
+                        Text("Memeriksa kuota…")
+                    } else {
+                        Image(systemName: "person.2").font(.title).foregroundStyle(.secondary)
+                        Text(model.direct ? "Hubungkan akun untuk melihat kuota." : "Belum ada akun aktif yang terbaca.")
+                            .foregroundStyle(.secondary)
+                        Button("Hubungkan akun…") { edit() }.buttonStyle(.borderedProminent)
+                    }
                 }.frame(height: 126)
             } else {
                 if model.summary.session != nil || model.summary.weekly != nil {
@@ -104,7 +116,10 @@ struct Panel: View {
             Image(systemName: "gauge.with.dots.needle.67percent").font(.system(size: 17, weight: .medium))
             Text("QuotaBar").font(.system(size: 16, weight: .bold))
             Button { edit() } label: {
-                if let url = model.server?.base, Server.isRemoteHTTP(url) {
+                if model.direct {
+                    Label("Langsung", systemImage: "person.2")
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                } else if let url = model.server?.base, Server.isRemoteHTTP(url) {
                     Label("HTTP · " + (url.host ?? ""), systemImage: "lock.open")
                         .font(.system(size: 11, weight: .medium)).foregroundStyle(.orange)
                         .lineLimit(1).truncationMode(.middle)
@@ -113,13 +128,13 @@ struct Panel: View {
                         .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
-            }.buttonStyle(.plain).help("Koneksi 9Router")
+            }.buttonStyle(.plain).help("Koneksi akun")
             Spacer()
             Button { model.masked.toggle() } label: {
                 Image(systemName: model.masked ? "eye.slash" : "eye").frame(width: 24, height: 24)
             }.buttonStyle(.plain).help(model.masked ? "Tampilkan email" : "Samarkan email")
             Menu {
-                Button("Koneksi 9Router…") { edit() }
+                Button("Koneksi akun…") { edit() }
                 Divider()
                 Picker("Tampilan menu bar", selection: $model.metric) {
                     Text("Rata-rata sisa 5 jam").tag("session")
@@ -158,7 +173,7 @@ struct Panel: View {
             Spacer()
             Button { model.refresh() } label: {
                 Label("Perbarui", systemImage: "arrow.clockwise")
-            }.keyboardShortcut("r").disabled(model.loading).controlSize(.small)
+            }.keyboardShortcut("r").disabled(model.loading || model.connecting).controlSize(.small)
         }.font(.system(size: 11)).foregroundStyle(.secondary)
             .padding(.horizontal, 18).padding(.vertical, 10)
     }
