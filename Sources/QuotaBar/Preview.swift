@@ -1,0 +1,44 @@
+#if DEBUG
+import SwiftUI
+import QuotaCore
+
+@MainActor
+enum Preview {
+    static func render() {
+        let model = Model()
+        model.server = try? Server("https://router.example.org")
+        model.updated = Date()
+        let providers = ["codex", "claude", "github", "gemini", "claude", "codex", "codex"]
+        let plans = ["plus", "pro", "Pro", "Ultra", "max", "team", "team"]
+        let values = [91,75,43,7,0,59,99]
+        model.rows = values.enumerated().map { i, value in
+            let account = Account(id: String(i), name: "example.account.0\(i+1)@example.org", plan: plans[i], provider: providers[i], lastUsed: String(i))
+            if i == 2 || i == 3 {
+                let raw = i == 2
+                    ? #"{"quotas":{"chat":{"remainingPercentage":78},"completions":{"unlimited":true}}}"#
+                    : #"{"quotas":{"Daily requests":{"used":105,"total":300}}}"#
+                let usage = try! Usage.router(Data(raw.utf8), provider: providers[i])
+                return Reading(account: account, result: .success(usage))
+            }
+            let usage = Usage(session: QuotaWindow(remaining: Double(value), reset: Date().addingTimeInterval(Double(2000 * i + 1590))),
+                              weekly: QuotaWindow(remaining: Double(99 - i * 10), reset: Date().addingTimeInterval(Double(92000 * i + 7500))))
+            return Reading(account: account, result: .success(usage))
+        }
+        for (index, scheme) in [ColorScheme.light, .dark, .dark].enumerated() {
+            model.editing = index == 2
+            let panel = Panel(model: model).background(scheme == .light ? Color.white : Color(white: 0.15))
+                .environment(\.colorScheme, scheme)
+            let view = NSHostingView(rootView: panel)
+            let win = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize),
+                               styleMask: [.borderless], backing: .buffered, defer: false)
+            win.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+            win.contentView = view
+            view.layoutSubtreeIfNeeded()
+            if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: ".build/\(index == 2 ? "connection" : String(describing: scheme)).png"))
+            }
+        }
+    }
+}
+#endif

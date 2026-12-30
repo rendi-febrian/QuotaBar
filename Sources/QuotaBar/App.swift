@@ -1,0 +1,153 @@
+import ServiceManagement
+import AppKit
+import SwiftUI
+import QuotaCore
+
+@main
+struct QuotaBar {
+    @MainActor static func main() async {
+        if CommandLine.arguments.contains("--check") {
+            do {
+                let rows = try await Client.fetch()
+                for (index, row) in rows.enumerated() {
+                    print(index + 1, row.account.providerName, row.account.plan, percent(row.usage?.session?.remaining),
+                          percent(row.usage?.weekly?.remaining), row.issue?.message ?? "OK")
+                }
+                let summary = Summary(rows)
+                print("Ready \(summary.ready)/\(rows.count), 5h \(percent(summary.session)), 7d \(percent(summary.weekly))")
+                exit(rows.isEmpty || summary.errors > 0 ? 1 : 0)
+            } catch { print("Cannot read local 9Router database"); exit(2) }
+        }
+        let app = NSApplication.shared
+        #if DEBUG
+        if CommandLine.arguments.contains("--preview") {
+            Preview.render()
+            return
+        }
+        #endif
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    private let model = Model()
+    private let popover = NSPopover()
+    private var item: NSStatusItem!
+    private var timer: Timer?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            button.target = self
+            button.action = #selector(toggle)
+            button.imagePosition = .imageLeading
+            button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        }
+        let menu = NSMenu()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editItem = NSMenuItem()
+        editItem.submenu = edit
+        menu.addItem(editItem)
+        NSApp.mainMenu = menu
+        popover.delegate = self
+        popover.behavior = .transient
+        let hosting = NSHostingController(rootView: Panel(model: model))
+        hosting.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
+        popover.contentViewController = hosting
+        model.resizePanel = { [weak self] in
+            Task { @MainActor in
+                await Task.yield()
+                self?.resizePanel()
+            }
+        }
+        model.updateBar = { [weak self] in self?.updateBar() }
+        updateBar()
+        model.refresh()
+        timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.model.tick(open: self.popover.isShown)
+            }
+        }
+        timer?.tolerance = 3
+        #if DEBUG
+        if CommandLine.arguments.contains("--smoke") {
+            Task {
+                if CommandLine.arguments.contains("--early") { item.button?.performClick(nil) }
+                for _ in 0..<120 where model.loading { try? await Task.sleep(for: .milliseconds(250)) }
+                guard let button = item.button, button.image != nil, !model.rows.isEmpty else { exit(1) }
+                print("Status:", button.title, "Width:", button.bounds.width, "Rows:", model.rows.count)
+                if !popover.isShown { button.performClick(nil) }
+                try? await Task.sleep(for: .milliseconds(600))
+                let size = popover.contentSize
+                print("Panel:", popover.isShown, size, popover.contentViewController?.view.bounds.size as Any)
+                let passed = popover.isShown && size.width >= 420 && size.height > 200
+                model.editing = true
+                try? await Task.sleep(for: .milliseconds(450))
+                let settings = popover.contentSize
+                print("Connection:", settings)
+                model.editing = false
+                try? await Task.sleep(for: .milliseconds(450))
+                print("Restored:", popover.contentSize)
+                let valid = settings.height > 210 && settings.height < size.height && popover.contentSize == size
+                popover.performClose(nil)
+                exit(passed && valid ? 0 : 1)
+            }
+        }
+        #endif
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wake),
+                                                          name: NSWorkspace.didWakeNotification, object: nil)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        if !model.connecting { model.editing = false }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !popover.isShown { toggle() }
+        return true
+    }
+
+    @objc private func wake() { model.tick(open: popover.isShown) }
+
+    private func resizePanel() {
+        guard let view = popover.contentViewController?.view else { return }
+        view.layoutSubtreeIfNeeded()
+        popover.contentSize = view.fittingSize
+    }
+
+    private func updateBar() {
+        if popover.isShown { resizePanel() }
+        guard let button = item.button else { return }
+        let summary = model.summary
+        let weekly = model.metric == "weekly"
+        let iconOnly = model.metric == "icon"
+        let failed = model.error != nil || (model.updated != nil && model.rows.isEmpty)
+        let value = weekly ? summary.weekly : summary.session
+        let symbol = failed || summary.errors > 0 ? "exclamationmark.circle" : "gauge.with.dots.needle.67percent"
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "QuotaBar")
+        let count = model.rows.filter { $0.usage != nil }.count
+        let status = value.map { percent($0) } ?? "\(count)/\(model.rows.count)"
+        button.title = iconOnly || failed || model.rows.isEmpty ? "" : " " + status
+        button.toolTip = model.error ?? "QuotaBar · Sisa rata-rata\n5 jam  \(percent(summary.session))    7 hari  \(percent(summary.weekly))\n\(count) dari \(model.rows.count) kuota terbaca"
+    }
+
+    @objc private func toggle() {
+        guard let button = item.button else { return }
+        if popover.isShown { popover.performClose(nil); return }
+        model.tick(open: true)
+        model.login = SMAppService.mainApp.status == .enabled
+        resizePanel()
+        NSApp.activate()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+}
