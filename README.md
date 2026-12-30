@@ -36,6 +36,14 @@ Jika memakai **9Router**, QuotaBar tidak memerlukan Node.js, npm, atau CLI provi
 
 QuotaBar mengunduh paket resmi saat pertama kali diperlukan. Ukuran unduhan bisa mencapai ratusan MB. **Antigravity CLI perlu dipasang sendiri** jika Google mengalihkan akun Gemini ke Antigravity.
 
+## Privasi dan telemetry
+
+QuotaBar tidak mengirim statistik penggunaan aplikasi ke pengembang. Pengecekan kuota membutuhkan koneksi ke layanan pilihanmu. Penyedia AI, alat resmi mereka, npm, dan 9Router memiliki kebijakan pencatatan masing-masing.
+
+- **Langsung.** [Penghubung provider](Resources/provider.mjs) bisa mengunduh alat resmi melalui npm. Login dan permintaan kuota memakai alat penyedia tanpa mengirim prompt. QuotaBar menetapkan `DISABLE_TELEMETRY=1` untuk proses Claude Code yang dijalankannya. Pengaturan itu hanya berlaku untuk proses tersebut.
+- **Database lokal.** Pembacaan database 9Router bersifat baca saja. [Pengecekan kuota OpenAI](Sources/QuotaCore/Client.swift) tetap mengirim token aktif dan ID workspace jika tersedia ke OpenAI.
+- **API 9Router.** [Klien API](Sources/QuotaCore/Server.swift) menghubungi server yang kamu pilih. Gunakan HTTPS untuk melindungi sandi dan cookie sesi. Jangan bagikan folder profil, token, atau tangkapan layar yang memperlihatkan akun.
+
 ## Koneksi
 
 Di **Pengaturan → Koneksi akun**, pilih satu sumber aktif. Beralih sumber tetap menyimpan profil yang sudah ditambahkan.
