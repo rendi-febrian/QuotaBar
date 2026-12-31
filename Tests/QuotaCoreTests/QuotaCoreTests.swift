@@ -46,6 +46,13 @@ final class QuotaCoreTests: XCTestCase {
         XCTAssertEqual(result.weekly?.remaining, 100)
     }
 
+    func testResetCreditCountVariants() throws {
+        let snake = Data(#"{"rate_limit":{"primary_window":{"used_percent":1,"limit_window_seconds":18000}},"rate_limit_reset_credits":{"available_count":2}}"#.utf8)
+        XCTAssertEqual(try Usage.parse(snake).resetCredits, 2)
+        let camel = Data(#"{"rate_limit":{"primary_window":{"used_percent":1,"limit_window_seconds":18000}},"resetCredits":{"availableCount":1}}"#.utf8)
+        XCTAssertEqual(try Usage.parse(camel).resetCredits, 1)
+    }
+
     func testPartialFailureAndLimits() {
         let a = Account(id: "a", name: "A", plan: "team")
         let b = Account(id: "b", name: "B", plan: "team", limitedUntil: .distantFuture)

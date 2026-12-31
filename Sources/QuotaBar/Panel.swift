@@ -78,7 +78,7 @@ struct Panel: View {
                 }.font(.system(size: 11)).foregroundStyle(.secondary)
                     .padding(.horizontal, 19).padding(.top, 15).padding(.bottom, 4)
                 ScrollView {
-                    VStack(spacing: 0) {
+                    VStack(spacing: 7) {
                         ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
                             AccountRow(row: row, index: index, masked: model.masked, now: model.now,
                                        recent: row.account.lastUsed != nil && row.account.lastUsed == latest,
@@ -87,14 +87,14 @@ struct Panel: View {
                                 model.resizePanel?()
                             }
                                 .frame(height: rowHeight(row))
-                                .overlay(alignment: .bottom) {
-                                    if index + 1 < model.rows.count { Divider() }
-                                }
+                                .padding(.horizontal, 1)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(.primary.opacity(0.055), lineWidth: 1))
                         }
-                    }.padding(.horizontal, 18)
+                    }.padding(.horizontal, 14).padding(.vertical, 4)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .frame(height: min(model.rows.map(rowHeight).reduce(0, +), availableHeight))
+                .frame(height: min(model.rows.map(rowHeight).reduce(0, +) + CGFloat(max(0, model.rows.count - 1)) * 7 + 8, availableHeight))
                 .opacity(model.error == nil ? 1 : 0.55)
             }
             Divider()
@@ -215,10 +215,22 @@ private struct AccountRow: View {
             .replacingOccurrences(of: "codex", with: "OpenAI", options: .caseInsensitive)
         return value.lowercased() == value ? value.capitalized : value
     }
+    private var providerSymbol: String {
+        switch row.account.providerName {
+        case "OpenAI": "circle.hexagongrid.fill"
+        case "Anthropic": "sun.max.fill"
+        case "Google Gemini": "sparkle"
+        case "GitHub Copilot": "chevron.left.forwardslash.chevron.right"
+        default: "circle.grid.2x2.fill"
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
+                Image(systemName: providerSymbol).font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.accentColor).frame(width: 15)
+                    .accessibilityHidden(true)
                 Text(displayName)
                     .font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.middle).help(displayName)
                 if recent {

@@ -60,11 +60,32 @@ public enum Client {
             switch http.statusCode {
             case 200:
                 guard let usage = try? Usage.parse(data) else { return .failure(.format) }
-                return .success(usage)
+                let count = await readResetCredits(token: connection.token, workspace: connection.workspace)
+                guard let count else { return .success(usage) }
+                return .success(Usage(session: usage.session, weekly: usage.weekly,
+                                      blocked: usage.blocked, other: usage.other,
+                                      plan: usage.plan, resetCredits: count))
             case 401, 403: return .failure(.login)
             case 429: return .failure(.tooOften)
             default: return .failure(.server(http.statusCode))
             }
         } catch { return .failure(.network) }
+    }
+
+    private static func readResetCredits(token: String, workspace: String?) async -> Int? {
+        var request = URLRequest(url: URL(string: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits")!)
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("codex-1", forHTTPHeaderField: "OpenAI-Beta")
+        request.setValue("codex_cli_rs", forHTTPHeaderField: "originator")
+        if let workspace, !workspace.isEmpty, !workspace.contains(where: \.isWhitespace) {
+            request.setValue(workspace, forHTTPHeaderField: "ChatGPT-Account-Id")
+        }
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? Object else { return nil }
+        let value = json["available_count"] ?? json["availableCount"]
+        guard let number = value as? NSNumber, number.intValue >= 0 else { return nil }
+        return number.intValue
     }
 }

@@ -78,7 +78,7 @@ Jika Google mengarahkan akun ke Antigravity, QuotaBar otomatis menggunakan sesi 
 
 QuotaBar mencocokkan email sebelum dan sesudah menjalankan `agy usage --json`. Hanya profil Gemini yang cocok dengan akun aktif di CLI yang bisa memakai jalur ini. Menghapus profil di QuotaBar tidak mengeluarkan akun dari Antigravity. Akun yang masih didukung Code Assist tetap memakai sesi per profil.
 
-Untuk akun OpenAI, QuotaBar juga menampilkan badge **Reset N** jika backend menyediakan reset credit yang bisa dipakai. Badge ini hanya informasi. QuotaBar tidak menukarkan atau menggunakan reset credit secara otomatis.
+Untuk akun OpenAI, QuotaBar juga menampilkan badge **Reset N** jika backend menyediakan reset credit yang bisa dipakai. Ini berlaku untuk mode Langsung dan 9Router lokal. Badge ini hanya informasi. QuotaBar tidak menukarkan atau menggunakan reset credit secara otomatis.
 
 ### Melalui 9Router
 
