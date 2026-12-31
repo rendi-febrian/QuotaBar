@@ -11,7 +11,7 @@ struct QuotaBar {
                 let rows = try await Client.fetch()
                 for (index, row) in rows.enumerated() {
                     print(index + 1, row.account.providerName, row.account.plan, percent(row.usage?.session?.remaining),
-                          percent(row.usage?.weekly?.remaining), row.issue?.message ?? "OK")
+                          percent(row.usage?.weekly?.remaining), "reset", row.usage?.resetCredits.map(String.init) ?? "-", row.issue?.message ?? "OK")
                 }
                 let summary = Summary(rows)
                 print("Ready \(summary.ready)/\(rows.count), 5h \(percent(summary.session)), 7d \(percent(summary.weekly))")
