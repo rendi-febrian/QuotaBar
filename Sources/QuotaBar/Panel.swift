@@ -77,6 +77,16 @@ struct Panel: View {
                     Text("\(model.rows.filter { $0.usage != nil }.count)/\(model.rows.count) kuota terbaca")
                 }.font(.system(size: 11)).foregroundStyle(.secondary)
                     .padding(.horizontal, 19).padding(.top, 15).padding(.bottom, 4)
+                if let resetStatus {
+                    Label(resetStatus.text, systemImage: resetStatus.symbol)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(resetStatus.color)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(resetStatus.color.opacity(0.09), in: Capsule())
+                        .padding(.horizontal, 19).padding(.bottom, 5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .help("QuotaBar memeriksa reset credit tanpa menggunakannya.")
+                }
                 ScrollView {
                     VStack(spacing: 7) {
                         ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
@@ -119,6 +129,20 @@ struct Panel: View {
         return max(112, min(392, screen - 315))
     }
     private var latest: String? { model.rows.compactMap { $0.account.lastUsed }.max() }
+
+    private var resetStatus: (text: String, symbol: String, color: Color)? {
+        let openAI = model.rows.filter { $0.account.providerName == "OpenAI" && $0.usage != nil }
+        guard !openAI.isEmpty else { return nil }
+        let values = openAI.compactMap { $0.usage?.resetCredits }
+        guard values.count == openAI.count else {
+            return ("Reset belum terbaca", "questionmark.circle", .secondary)
+        }
+        let total = values.reduce(0, +)
+        if total > 0 {
+            return ("\(total) reset tersedia", "arrow.counterclockwise.circle.fill", .green)
+        }
+        return ("Reset belum tersedia", "checkmark.circle", .secondary)
+    }
 
     private var header: some View {
         HStack(spacing: 9) {
