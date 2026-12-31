@@ -32,6 +32,18 @@ public struct Usage: Sendable {
         self.blocked = blocked
     }
 
+    static func creditCount(in json: Object) -> Int? {
+        let raw = json["resetCredits"] ?? json["rateLimitResetCredits"] ?? json["rate_limit_reset_credits"] ?? json["reset_credits"]
+        let object = raw as? Object
+        return validCreditCount(object?["availableCount"] ?? object?["available_count"] ?? raw)
+    }
+
+    static func validCreditCount(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let count = Int(exactly: number), count >= 0 else { return nil }
+        return count
+    }
+
     static func parse(_ data: Data, now: Date = Date()) throws -> Usage {
         typealias Object = [String: Any]
         guard let json = try JSONSerialization.jsonObject(with: data) as? Object,
@@ -68,13 +80,7 @@ public struct Usage: Sendable {
         }
         guard session != nil || weekly != nil else { throw Issue.format }
         let blocked = limits["allowed"] as? Bool == false || limits["limit_reached"] as? Bool == true
-        let resetRaw = json["resetCredits"] ?? json["rateLimitResetCredits"] ?? json["rate_limit_reset_credits"] ?? json["reset_credits"]
-        let resetCredits: Int? = if let number = resetRaw as? NSNumber {
-            max(0, number.intValue)
-        } else if let object = resetRaw as? Object,
-                  let number = (object["availableCount"] ?? object["available_count"]) as? NSNumber {
-            max(0, number.intValue)
-        } else { nil }
+        let resetCredits = Self.creditCount(in: json)
         return Usage(session: session, weekly: weekly, blocked: blocked, resetCredits: resetCredits)
     }
 }
@@ -120,6 +126,30 @@ public struct Reading: Identifiable, Sendable {
         let timed = [usage.session, usage.weekly].compactMap { $0 }
         if !timed.isEmpty { return timed.allSatisfy { $0.remaining > 0 } }
         return usage.other.contains { ($0.window?.remaining ?? 0) > 0 || $0.detail == "Tanpa batas" }
+    }
+}
+
+public struct ResetSummary {
+    public let accounts: Int
+    public let checked: Int
+    public let available: Int
+    public var status: String {
+        if checked == 0 { return "Belum terbaca" }
+        if checked < accounts {
+            return available > 0 ? "Minimal \(available) tersedia" : "Data belum lengkap"
+        }
+        return available > 0 ? "\(available) tersedia" : "Belum tersedia"
+    }
+
+    public init(_ rows: [Reading]) {
+        let relevant = rows.filter { $0.account.providerName == "OpenAI" }
+        let counts = relevant.compactMap { $0.usage?.resetCredits }
+        accounts = relevant.count
+        checked = counts.count
+        available = counts.reduce(0) { sum, count in
+            let (total, overflow) = sum.addingReportingOverflow(count)
+            return overflow ? Int.max : total
+        }
     }
 }
 

@@ -1,8 +1,8 @@
 import SwiftUI
 import QuotaCore
 
-private let mint = Color(nsColor: .systemTeal)
-private let blue = Color(nsColor: .systemIndigo)
+private let mint = Color(red: 0.06, green: 0.75, blue: 0.70)
+private let blue = Color(red: 0.48, green: 0.49, blue: 0.99)
 
 private func tone(_ value: Double?, _ normal: Color) -> Color {
     guard let value else { return .secondary }
@@ -11,7 +11,8 @@ private func tone(_ value: Double?, _ normal: Color) -> Color {
 
 struct Panel: View {
     @ObservedObject var model: Model
-    @State private var expanded: Set<String> = []
+    @Environment(\.colorScheme) private var scheme
+    @State private var expandedID: String?
 
     var body: some View {
         switch model.page {
@@ -47,69 +48,62 @@ struct Panel: View {
                     }
                 }.frame(height: 126)
             } else {
-                if model.summary.session != nil || model.summary.weekly != nil {
-                HStack(spacing: 14) {
-                    GaugeSummary(label: "Sisa 5 jam", value: model.summary.session, tint: mint)
-                    Divider().frame(height: 34)
-                    GaugeSummary(label: "Sisa 7 hari", value: model.summary.weekly, tint: blue)
-                }
-                .padding(.vertical, 12).padding(.horizontal, 16)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(.primary.opacity(0.06), lineWidth: 1))
-                .padding(.horizontal, 14)
-                .help("Rata-rata sisa untuk akun yang melaporkan batas waktu tersebut.")
-                }
+                Overview(rows: model.rows, summary: model.summary)
+                    .opacity(model.error == nil ? 1 : 0.5)
                 if model.rows.contains(where: { $0.issue == .needsServer }) {
                     Button("Hubungkan API 9Router untuk kuota provider lain") { edit() }
                         .buttonStyle(.link).font(.callout).padding(.top, 10)
                 }
-                HStack {
-                    Text("AKUN AKTIF").fontWeight(.semibold).tracking(0.7)
-                    Text("\(model.rows.count)")
-                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(.primary.opacity(0.08), in: Capsule())
-                    Spacer()
-                    if model.summary.errors > 0 {
-                        Text("\(model.summary.errors) gagal").foregroundStyle(.orange)
+                HStack(spacing: 14) {
+                    Text("Akun · \(model.rows.count)").frame(width: 144, alignment: .leading)
+                    if model.summary.session != nil || model.summary.weekly != nil {
+                        column("5 jam", tint: mint)
+                        column("7 hari", tint: blue)
+                    } else {
+                        Text("Kuota tersisa").frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Text("\(model.rows.filter { $0.usage != nil }.count)/\(model.rows.count) kuota terbaca")
-                }.font(.system(size: 11)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 19).padding(.top, 15).padding(.bottom, 4)
-                if let resetStatus {
-                    Label(resetStatus.text, systemImage: resetStatus.symbol)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(resetStatus.color)
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(resetStatus.color.opacity(0.09), in: Capsule())
-                        .padding(.horizontal, 19).padding(.bottom, 5)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .help("QuotaBar memeriksa reset credit tanpa menggunakannya.")
+                    Color.clear.frame(width: 9, height: 1)
                 }
-                ScrollView {
-                    VStack(spacing: 7) {
-                        ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
-                            AccountRow(row: row, index: index, masked: model.masked, now: model.now,
-                                       recent: row.account.lastUsed != nil && row.account.lastUsed == latest,
-                                       expanded: expanded.contains(row.id)) {
-                                if !expanded.insert(row.id).inserted { expanded.remove(row.id) }
-                                model.resizePanel?()
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                .padding(.horizontal, 19).padding(.top, 14).padding(.bottom, 6)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
+                                AccountRow(row: row, index: index, masked: model.masked, now: model.now,
+                                           recent: row.account.lastUsed != nil && row.account.lastUsed == latest,
+                                           expanded: expandedID == row.id) {
+                                    expandedID = expandedID == row.id ? nil : row.id
+                                    model.resizePanel?()
+                                }
+                                .id(row.id)
+                                .overlay(alignment: .bottom) {
+                                    if index + 1 < model.rows.count { Divider().opacity(0.55).padding(.horizontal, 10) }
+                                }
                             }
-                                .frame(height: rowHeight(row))
-                                .padding(.horizontal, 1)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(.primary.opacity(0.055), lineWidth: 1))
-                        }
-                    }.padding(.horizontal, 14).padding(.vertical, 4)
+                        }.padding(.horizontal, 9)
+                    }
+                    .onChange(of: expandedID) { _, id in
+                        if let id { withAnimation(.easeOut(duration: 0.16)) { proxy.scrollTo(id) } }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: min(listHeight, availableHeight))
+                    .opacity(model.error == nil ? 1 : 0.55)
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: min(model.rows.map(rowHeight).reduce(0, +) + CGFloat(max(0, model.rows.count - 1)) * 7 + 8, availableHeight))
-                .opacity(model.error == nil ? 1 : 0.55)
             }
             Divider()
             footer
-        }.frame(width: 428)
+        }
+        .frame(width: 428)
+        .background(scheme == .dark ? Color(red: 0.095, green: 0.105, blue: 0.14)
+                                    : Color(red: 0.975, green: 0.98, blue: 0.995))
+    }
+
+    private func column(_ title: String, tint: Color) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(tint).frame(width: 6, height: 6)
+            Text(title)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func edit() {
@@ -117,37 +111,25 @@ struct Panel: View {
         model.page = .connection
     }
 
-    private func rowHeight(_ row: Reading) -> CGFloat {
-        let count = row.usage?.other.count ?? 0
-        let timed = row.usage?.session != nil || row.usage?.weekly != nil
-        let extra = expanded.contains(row.id) ? max(0, count - (timed ? 0 : 1)) : 0
-        return 56 + CGFloat(extra) * 19
+    private var listHeight: CGFloat {
+        model.rows.reduce(0) { height, row in
+            let timed = row.usage?.session != nil || row.usage?.weekly != nil
+            let count = row.usage?.other.count ?? 0
+            let extra = expandedID == row.id ? max(0, count - (timed ? 0 : 1)) : 0
+            return height + 56 + CGFloat(extra) * 19
+        }
     }
 
     private var availableHeight: CGFloat {
         let screen = NSScreen.main?.visibleFrame.height ?? 800
-        return max(112, min(392, screen - 315))
+        return max(106, min(455, screen - 266))
     }
     private var latest: String? { model.rows.compactMap { $0.account.lastUsed }.max() }
 
-    private var resetStatus: (text: String, symbol: String, color: Color)? {
-        let openAI = model.rows.filter { $0.account.providerName == "OpenAI" && $0.usage != nil }
-        guard !openAI.isEmpty else { return nil }
-        let values = openAI.compactMap { $0.usage?.resetCredits }
-        guard values.count == openAI.count else {
-            return ("Reset belum terbaca", "questionmark.circle", .secondary)
-        }
-        let total = values.reduce(0, +)
-        if total > 0 {
-            return ("\(total) reset tersedia", "arrow.counterclockwise.circle.fill", .green)
-        }
-        return ("Reset belum tersedia", "checkmark.circle", .secondary)
-    }
-
     private var header: some View {
         HStack(spacing: 9) {
-            Image(systemName: "gauge.with.dots.needle.67percent").font(.system(size: 17, weight: .medium))
-            Text("QuotaBar").font(.system(size: 16, weight: .bold))
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 31, height: 31)
+            Text("QuotaBar").font(.system(size: 17, weight: .bold, design: .rounded)).fixedSize()
             Button { edit() } label: {
                 if model.direct {
                     Label("Langsung", systemImage: "person.2")
@@ -173,7 +155,7 @@ struct Panel: View {
                 Image(systemName: "gearshape").frame(width: 24, height: 24).contentShape(Rectangle())
             }.buttonStyle(.plain).keyboardShortcut(",").help("Pengaturan")
                 .accessibilityLabel("Pengaturan").accessibilityIdentifier("openSettings")
-        }.padding(.horizontal, 18).padding(.vertical, 12)
+        }.padding(.leading, 12).padding(.trailing, 17).padding(.vertical, 10)
     }
 
     private func warning(_ message: String) -> some View {
@@ -189,7 +171,14 @@ struct Panel: View {
             } else if let updated = model.updated {
                 Text("Diperbarui \(updated.formatted(date: model.now.timeIntervalSince(updated) > 86400 ? .abbreviated : .omitted, time: .shortened))")
             } else { Text("Belum diperbarui") }
-            Text("·  Tiap \(model.interval) menit")
+            Text("· Tiap \(model.interval) menit")
+            Spacer()
+            if !model.rows.isEmpty {
+                let count = model.rows.filter { $0.usage != nil }.count
+                Image(systemName: count == model.rows.count ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .foregroundStyle(count == model.rows.count ? mint : .orange)
+                Text("\(count)/\(model.rows.count) terbaca").monospacedDigit()
+            }
             Spacer()
             Button { model.refresh() } label: {
                 Label("Perbarui", systemImage: "arrow.clockwise")
@@ -199,25 +188,71 @@ struct Panel: View {
     }
 }
 
-private struct GaugeSummary: View {
-    let label: String
-    let value: Double?
-    let tint: Color
+private struct Overview: View {
+    let rows: [Reading]
+    let summary: Summary
+
     var body: some View {
-        HStack(spacing: 11) {
+        let credits = ResetSummary(rows)
+        let hasTime = summary.session != nil || summary.weekly != nil
+        if hasTime || credits.accounts > 0 {
+            VStack(spacing: 0) {
+                if hasTime {
+                    HStack(spacing: 0) {
+                        gauge("Sisa 5 jam", summary.session, .init(red: 0.23, green: 0.91, blue: 0.82), "clock")
+                        Rectangle().fill(.white.opacity(0.17)).frame(width: 1, height: 34)
+                        gauge("Sisa 7 hari", summary.weekly, .init(red: 0.68, green: 0.65, blue: 1), "calendar")
+                    }.padding(.vertical, 15)
+                    .help("Rata-rata sisa kuota per periode dari akun yang melaporkannya.")
+                }
+                if credits.accounts > 0 {
+                    if hasTime { Rectangle().fill(.white.opacity(0.13)).frame(height: 1) }
+                    HStack(spacing: 6) {
+                        Image(systemName: "gift.fill").foregroundStyle(Color(red: 1, green: 0.79, blue: 0.4))
+                        Text("Kredit reset").fontWeight(.semibold)
+                        Text("· \(credits.checked)/\(credits.accounts) akun dicek").foregroundStyle(.white.opacity(0.72))
+                        Spacer(minLength: 2)
+                        Text(credits.status).fontWeight(.semibold)
+                            .foregroundStyle(credits.available > 0 ? Color.mint : .white)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(.white.opacity(0.11), in: Capsule())
+                    }
+                    .font(.system(size: 11.5)).lineLimit(1).minimumScaleFactor(0.88)
+                    .padding(.horizontal, 15).padding(.vertical, 8)
+                    .background(.black.opacity(0.11))
+                    .help("Bonus reset OpenAI. Klik baris akun untuk melihat jumlahnya. QuotaBar hanya membaca saldo.")
+                }
+            }
+            .foregroundStyle(.white)
+            .background(LinearGradient(colors: [Color(red: 0.055, green: 0.25, blue: 0.30),
+                Color(red: 0.095, green: 0.15, blue: 0.27), Color(red: 0.19, green: 0.18, blue: 0.39)],
+                startPoint: .topLeading, endPoint: .bottomTrailing))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.1)))
+            .padding(.horizontal, 12)
+        }
+    }
+
+    private func gauge(_ title: String, _ value: Double?, _ color: Color, _ icon: String) -> some View {
+        let tint = tone(value, color)
+        return HStack(spacing: 14) {
             ZStack {
-                Circle().stroke(tint.opacity(0.16), lineWidth: 5)
-                Circle().trim(from: 0, to: (value ?? 0) / 100)
-                    .stroke(tone(value, tint), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }.frame(width: 32, height: 32)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(percent(value)).font(.system(size: 21, weight: .bold, design: .rounded))
-                Text(label + " · rata-rata").font(.system(size: 11)).foregroundStyle(.secondary)
+                Circle().stroke(.white.opacity(0.14), lineWidth: 5)
+                if let value {
+                    Circle().trim(from: 0, to: value / 100)
+                        .stroke(tint.gradient, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                Image(systemName: icon).font(.system(size: 16, weight: .medium)).foregroundStyle(color)
+            }.frame(width: 41, height: 41)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(percent(value)).font(.system(size: 26, weight: .bold, design: .rounded)).monospacedDigit()
+                Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.8))
             }
         }.frame(maxWidth: .infinity)
     }
 }
+
 
 private struct AccountRow: View {
     let row: Reading

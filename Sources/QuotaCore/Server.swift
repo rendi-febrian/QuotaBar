@@ -181,13 +181,7 @@ extension Usage {
         }
         guard session != nil || weekly != nil || !other.isEmpty else { throw Issue.unavailable }
         let plan = json["plan"] as? String
-        let resetRaw = json["resetCredits"] ?? json["rateLimitResetCredits"] ?? json["rate_limit_reset_credits"] ?? json["reset_credits"]
-        let resetCredits: Int? = if let number = resetRaw as? NSNumber {
-            max(0, number.intValue)
-        } else if let object = resetRaw as? Object,
-                  let number = (object["availableCount"] ?? object["available_count"]) as? NSNumber {
-            max(0, number.intValue)
-        } else { nil }
+        let resetCredits = Self.creditCount(in: json)
         return Usage(session: session, weekly: weekly, blocked: json["limitReached"] as? Bool == true,
                      other: other, plan: plan?.lowercased() == "unknown" ? nil : plan, resetCredits: resetCredits)
     }

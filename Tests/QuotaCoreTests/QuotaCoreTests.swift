@@ -53,6 +53,25 @@ final class QuotaCoreTests: XCTestCase {
         XCTAssertEqual(try Usage.parse(camel).resetCredits, 1)
     }
 
+    func testResetCoverage() {
+        let account = Account(id: "a", name: "A", plan: "plus", provider: "openai")
+        func reading(_ count: Int?) -> Reading {
+            Reading(account: account, result: .success(Usage(session: nil, weekly: nil, resetCredits: count)))
+        }
+        let failed = Reading(account: account, result: .failure(.network))
+        let other = Reading(account: Account(id: "b", name: "B", plan: "", provider: "gemini"), result: .failure(.network))
+        XCTAssertEqual(ResetSummary([reading(0), other]).status, "Belum tersedia")
+        XCTAssertEqual(ResetSummary([reading(nil), failed]).status, "Belum terbaca")
+        XCTAssertEqual(ResetSummary([reading(0), failed]).status, "Data belum lengkap")
+        XCTAssertEqual(ResetSummary([reading(2), failed]).status, "Minimal 2 tersedia")
+        XCTAssertEqual(ResetSummary([reading(1), reading(2)]).status, "3 tersedia")
+        XCTAssertEqual(ResetSummary([other]).accounts, 0)
+        for raw in ["false", "true", "-1", "0.5", "null"] {
+            let data = Data("{\"resetCredits\":\(raw),\"quotas\":{\"5h\":{\"remainingPercentage\":66}}}".utf8)
+            XCTAssertNil(try? Usage.router(data, provider: "openai").resetCredits)
+        }
+    }
+
     func testPartialFailureAndLimits() {
         let a = Account(id: "a", name: "A", plan: "team")
         let b = Account(id: "b", name: "B", plan: "team", limitedUntil: .distantFuture)

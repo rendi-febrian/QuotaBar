@@ -85,7 +85,6 @@ public enum Client {
               let http = response as? HTTPURLResponse, http.statusCode == 200,
               let json = try? JSONSerialization.jsonObject(with: data) as? Object else { return nil }
         let value = json["available_count"] ?? json["availableCount"]
-        guard let number = value as? NSNumber, number.intValue >= 0 else { return nil }
-        return number.intValue
+        return Usage.validCreditCount(value)
     }
 }
