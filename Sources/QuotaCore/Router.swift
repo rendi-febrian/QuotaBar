@@ -61,7 +61,7 @@ enum Router {
         guard result == SQLITE_OK else { throw RouterError.unavailable }
         sqlite3_busy_timeout(db, 1500)
         let sql = """
-            SELECT id, coalesce(nullif(name,''), nullif(email,''), 'Akun'),
+            SELECT id, coalesce(nullif(email,''), nullif(name,''), 'Akun'),
                    json_extract(data,'$.providerSpecificData.chatgptPlanType'),
                    json_extract(data,'$.lastUsedAt'), json_extract(data,'$.rateLimitedUntil'),
                    CASE WHEN provider = 'codex' THEN json_extract(data,'$.accessToken') END,

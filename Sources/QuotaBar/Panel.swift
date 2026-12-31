@@ -71,6 +71,7 @@ struct Panel: View {
                         VStack(spacing: 0) {
                             ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
                                 AccountRow(row: row, index: index, masked: model.masked, now: model.now,
+                                           identityMetadata: UUID(uuidString: row.id).flatMap { model.identities[$0] },
                                            recent: row.account.lastUsed != nil && row.account.lastUsed == latest,
                                            expanded: expandedID == row.id) {
                                     expandedID = expandedID == row.id ? nil : row.id
@@ -259,15 +260,27 @@ private struct AccountRow: View {
     let index: Int
     let masked: Bool
     let now: Date
+    let identityMetadata: ProfileIdentity?
     let recent: Bool
     let expanded: Bool
     let toggle: () -> Void
     private var timed: Bool { row.usage?.session != nil || row.usage?.weekly != nil }
     private var others: [OtherQuota] { row.usage?.other ?? [] }
-    private var displayName: String {
-        if masked { return "Akun \(index + 1)" }
-        if row.account.name.contains("@") { return row.account.name }
-        return row.account.name.replacingOccurrences(of: "codex", with: "OpenAI", options: .caseInsensitive)
+    private var email: String? {
+        if let masked = identityMetadata?.maskedEmail { return masked }
+        guard row.account.name.contains("@") else { return nil }
+        let parts = row.account.name.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+        let prefix = parts[0].prefix(min(4, max(0, parts[0].count - 1)))
+        return "\(prefix)••••@\(parts[1])"
+    }
+    private var identity: String {
+        let account = "Akun \(index + 1)"
+        if masked { return account }
+        if let email { return "\(email) / \(identityMetadata?.displayName ?? account)" }
+        if let displayName = identityMetadata?.displayName { return "\(displayName) / \(account)" }
+        if row.account.name.contains("@") { return "\(row.account.name) / \(account)" }
+        return row.account.name.replacingOccurrences(of: "codex", with: "OpenAI", options: .caseInsensitive) + " / \(account)"
     }
     private var plan: String {
         let value = (row.usage?.plan ?? row.account.plan)
@@ -285,40 +298,15 @@ private struct AccountRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: providerSymbol).font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.accentColor).frame(width: 15)
-                    .accessibilityHidden(true)
-                Text(displayName)
-                    .font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.middle).help(displayName)
+                Text(identity)
+                    .font(.system(size: 12.5, weight: .semibold)).lineLimit(1).truncationMode(.middle).help(identity)
                 if recent {
                     Image(systemName: "bolt.fill").font(.system(size: 10)).foregroundStyle(.orange)
                         .help("Terakhir dipakai 9Router")
                 }
                 Spacer(minLength: 0)
-                if row.usage?.blocked == true || (row.account.limitedUntil ?? .distantPast) > now ||
-                    (timed && !row.ready(at: now)) {
-                    Text("Dibatasi").font(.caption).foregroundStyle(.orange).fixedSize()
-                }
-                Text(row.account.providerName)
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.accentColor)
-                    .lineLimit(1).frame(maxWidth: 126, alignment: .trailing).fixedSize(horizontal: true, vertical: false).layoutPriority(1)
-                    .help(row.account.providerName)
-                if !plan.isEmpty {
-                    Text(plan).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-                        .lineLimit(1).padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(.primary.opacity(0.06), in: Capsule()).frame(maxWidth: 92).fixedSize(horizontal: true, vertical: false).layoutPriority(1).help(plan)
-                }
-                if let count = row.usage?.resetCredits, count > 0 {
-                    Label("Reset \(count)", systemImage: "arrow.counterclockwise.circle.fill")
-                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(.green)
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(.green.opacity(0.12), in: Capsule())
-                        .fixedSize()
-                        .help("Reset credit tersedia: \(count). Tidak digunakan otomatis.")
-                        .accessibilityLabel("Reset credit tersedia: \(count)")
-                }
                 if others.count > (timed ? 0 : 1) {
                     Button(action: toggle) {
                         Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
@@ -328,30 +316,77 @@ private struct AccountRow: View {
             if let issue = row.issue {
                 Label(issue.message, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.orange)
             } else {
-                if timed {
-                    HStack(spacing: 16) {
-                        if let session = row.usage?.session {
-                            Metric(label: "5 jam", window: session, now: now, tint: mint)
-                        }
-                        if let weekly = row.usage?.weekly {
-                            Metric(label: "7 hari", window: weekly, now: now, tint: blue)
-                        }
+                VStack(spacing: 7) {
+                    if let session = row.usage?.session {
+                        compactMetric("5 jam", session, mint, annotation: .provider)
                     }
-                }
-                ForEach(0..<(expanded ? others.count : min(others.count, timed ? 0 : 1)), id: \.self) { i in
-                    let item = others[i]
-                    if let window = item.window {
-                        Metric(label: item.label, window: window, now: now, tint: mint, wide: true)
-                    } else {
-                        HStack {
-                            Text(item.label).lineLimit(1)
-                            Spacer()
-                            Text(item.detail).fontWeight(.medium)
-                        }.font(.caption).foregroundStyle(.secondary)
+                    if let weekly = row.usage?.weekly {
+                        compactMetric("7 hari", weekly, blue, annotation: row.usage?.session == nil ? .provider : .reset(row.usage?.resetCredits))
                     }
+                    if !timed { otherMetrics }
                 }
+                .frame(maxWidth: .infinity)
             }
+        }.padding(.horizontal, 13).padding(.vertical, 10)
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(.primary.opacity(0.07), lineWidth: 1))
+    }
+
+    @ViewBuilder private var otherMetrics: some View {
+        ForEach(Array(others.prefix(expanded ? others.count : 1).enumerated()), id: \.offset) { _, item in
+            if let window = item.window { Metric(label: item.label, window: window, now: now, tint: mint, wide: true) }
+            else { HStack { Text(item.label).lineLimit(1); Spacer(); Text(item.detail).fontWeight(.medium) }.font(.caption).foregroundStyle(.secondary) }
         }
+    }
+
+    private enum Annotation { case provider, reset(Int?) }
+
+    @ViewBuilder private func annotation(_ value: Annotation) -> some View {
+        switch value {
+        case .provider:
+            HStack(spacing: 4) {
+                Image(systemName: providerSymbol).foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(row.account.providerName)
+                    if !plan.isEmpty { Text(plan).foregroundStyle(.secondary) }
+                }
+            }.font(.system(size: 10, weight: .semibold)).lineLimit(1)
+        case .reset(let count):
+            if row.account.providerName == "OpenAI", let count {
+                Text("\(count) reset credit")
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(count > 0 ? .green : .secondary)
+                    .lineLimit(1).fixedSize()
+                    .help("Reset credit tersedia: \(count). Tidak digunakan otomatis.")
+            } else { EmptyView() }
+        }
+    }
+
+    private func compactMetric(_ label: String, _ window: QuotaWindow, _ tint: Color, annotation: Annotation? = nil) -> some View {
+        HStack(spacing: 7) {
+            Text(label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.secondary).frame(width: 38, alignment: .leading)
+            GeometryReader { proxy in
+                Capsule().fill(tint.opacity(0.14)).overlay(alignment: .leading) {
+                    Capsule().fill(tone(window.remaining, tint)).frame(width: proxy.size.width * window.remaining / 100)
+                }
+            }.frame(height: 5)
+            Text(percent(window.remaining)).font(.system(size: 10.5, weight: .semibold).monospacedDigit()).frame(width: 34, alignment: .trailing)
+            Text(countdown(window.reset)).font(.system(size: 10, weight: .medium).monospacedDigit()).foregroundStyle(.secondary).frame(width: 45, alignment: .trailing)
+            if let annotation { annotationView(annotation) }
+        }.lineLimit(1).help(window.reset.map { "Reset " + $0.formatted(date: .complete, time: .shortened) } ?? "Waktu reset belum tersedia")
+    }
+
+    private func annotationView(_ value: Annotation) -> some View {
+        annotation(value).frame(width: 112, alignment: .trailing)
+    }
+
+    private func countdown(_ reset: Date?) -> String {
+        guard let reset else { return "–" }
+        let minutes = Int(ceil(reset.timeIntervalSince(now) / 60))
+        if minutes <= 0 { return "reset" }
+        if minutes >= 1440 { return "\(minutes / 1440)h \((minutes % 1440) / 60)j" }
+        if minutes >= 60 { return "\(minutes / 60)j \(minutes % 60)m" }
+        return "\(minutes)m"
     }
 }
 

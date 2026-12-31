@@ -14,7 +14,7 @@ enum Preview {
         let plans = ["plus", "pro", "Pro", "Ultra", "max", "team", "team"]
         let values = [91,75,43,7,0,59,99]
         model.rows = values.enumerated().map { i, value in
-            let account = Account(id: String(i), name: ["Dimas Pratama", "Nadia Putri", "Tim Produk", "Studio", "Riset", "Proyek A", "Proyek B"][i], plan: plans[i], provider: providers[i], lastUsed: String(i))
+            let account = Account(id: String(i), name: ["rendi.demo@gmail.com", "nadia.demo@work.example.org", "Tim Produk", "Studio", "Riset", "Proyek A", "Proyek B"][i], plan: plans[i], provider: providers[i], lastUsed: String(i))
             if i == 2 || i == 3 {
                 let raw = i == 2
                     ? #"{"quotas":{"chat":{"remainingPercentage":78},"completions":{"unlimited":true}}}"#

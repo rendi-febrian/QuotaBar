@@ -112,7 +112,7 @@ public final class Server: Sendable {
                   let id = item["id"] as? String, !id.isEmpty,
                   id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }),
                   seen.insert(id).inserted, let provider = item["provider"] as? String else { continue }
-            let name = ["name","email","displayName"].compactMap { item[$0] as? String }.first { !$0.isEmpty }
+            let name = ["email","name","displayName"].compactMap { item[$0] as? String }.first { !$0.isEmpty }
             let profile = item["providerSpecificData"] as? Object
             let plan = profile?["chatgptPlanType"] as? String ?? item["plan"] as? String ?? ""
             let account = Account(id: id, name: name ?? "Akun \(rows.count + 1)", plan: plan,
