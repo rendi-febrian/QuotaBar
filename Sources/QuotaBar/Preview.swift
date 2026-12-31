@@ -23,7 +23,8 @@ enum Preview {
                 return Reading(account: account, result: .success(usage))
             }
             let usage = Usage(session: QuotaWindow(remaining: Double(value), reset: Date().addingTimeInterval(Double(2000 * i + 1590))),
-                              weekly: QuotaWindow(remaining: Double(99 - i * 10), reset: Date().addingTimeInterval(Double(92000 * i + 7500))))
+                              weekly: QuotaWindow(remaining: Double(99 - i * 10), reset: Date().addingTimeInterval(Double(92000 * i + 7500))),
+                              resetCredits: i == 0 ? 1 : nil)
             return Reading(account: account, result: .success(usage))
         }
         for (index, scheme) in [ColorScheme.light, .dark, .dark, .dark, .dark, .light, .light, .dark].enumerated() {

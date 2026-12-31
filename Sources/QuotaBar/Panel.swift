@@ -54,7 +54,8 @@ struct Panel: View {
                     GaugeSummary(label: "Sisa 7 hari", value: model.summary.weekly, tint: blue)
                 }
                 .padding(.vertical, 12).padding(.horizontal, 16)
-                .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(.primary.opacity(0.06), lineWidth: 1))
                 .padding(.horizontal, 14)
                 .help("Rata-rata sisa untuk akun yang melaporkan batas waktu tersebut.")
                 }
@@ -64,6 +65,11 @@ struct Panel: View {
                 }
                 HStack {
                     Text("AKUN AKTIF").fontWeight(.semibold).tracking(0.7)
+                    Text("\(model.rows.count)")
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(.primary.opacity(0.08), in: Capsule())
                     Spacer()
                     if model.summary.errors > 0 {
                         Text("\(model.summary.errors) gagal").foregroundStyle(.orange)
@@ -131,7 +137,10 @@ struct Panel: View {
                         .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
-            }.buttonStyle(.plain).help("Koneksi akun")
+            }.buttonStyle(.plain)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(.primary.opacity(0.055), in: Capsule())
+                .help("Koneksi akun")
             Spacer()
             Button { model.masked.toggle() } label: {
                 Image(systemName: model.masked ? "eye.slash" : "eye").frame(width: 24, height: 24)
@@ -229,6 +238,15 @@ private struct AccountRow: View {
                     Text(plan).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
                         .lineLimit(1).padding(.horizontal, 6).padding(.vertical, 2)
                         .background(.primary.opacity(0.06), in: Capsule()).frame(maxWidth: 92).fixedSize(horizontal: true, vertical: false).layoutPriority(1).help(plan)
+                }
+                if let count = row.usage?.resetCredits, count > 0 {
+                    Label("Reset \(count)", systemImage: "arrow.counterclockwise.circle.fill")
+                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(.green)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(.green.opacity(0.12), in: Capsule())
+                        .fixedSize()
+                        .help("Reset credit tersedia: \(count). Tidak digunakan otomatis.")
+                        .accessibilityLabel("Reset credit tersedia: \(count)")
                 }
                 if others.count > (timed ? 0 : 1) {
                     Button(action: toggle) {

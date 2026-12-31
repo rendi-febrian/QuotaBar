@@ -27,6 +27,15 @@ final class DirectTests: XCTestCase {
         XCTAssertEqual(unavailable.issue, .unavailable)
     }
 
+    func testAdditionalOpenAIResetWindow() throws {
+        let data = Data(#"{"email":"demo@example.org","quotas":{"60 menit":{"remainingPercentage":60,"resetAt":"2026-12-31T14:28:00Z"}},"resetCredits":2}"#.utf8)
+        let reading = try Direct.reading(Profile(.openai), data: data)
+        XCTAssertEqual(reading.usage?.other.first?.label, "60 menit")
+        XCTAssertEqual(reading.usage?.other.first?.window?.remaining, 60)
+        XCTAssertNotNil(reading.usage?.other.first?.window?.reset)
+        XCTAssertEqual(reading.usage?.resetCredits, 2)
+    }
+
     func testGeminiWeeklyUsage() throws {
         let profile = Profile(.gemini)
         let bytes = Data(#"{"email":"example@example.org","quotas":{"7d":{"remainingPercentage":0,"resetAt":"2026-12-31T14:28:00Z"}}}"#.utf8)

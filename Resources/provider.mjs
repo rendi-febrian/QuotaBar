@@ -97,22 +97,26 @@ async function openAI() {
   if (action === 'logout') return {ok:await run(file,['logout'])};
   if (login && !await run(file,['login'])) return {error:'login'};
   const call = rpc(file,['app-server']);
-  await call({id:1,method:'initialize',params:{clientInfo:{name:'quotabar',title:'QuotaBar',version:'1.2.3'}}},1);
+  await call({id:1,method:'initialize',params:{clientInfo:{name:'quotabar',title:'QuotaBar',version:'1.2.4'}}},1);
   await call({method:'initialized'});
   const {account} = await call({id:2,method:'account/read',params:{refreshToken:false}},2) ?? {};
   if (account === null) return {error:'login'};
   if (account?.type !== 'chatgpt') return {error:'tool'};
   const result = await call({id:3,method:'account/rateLimits/read'},3);
   const limits = result?.rateLimitsByLimitId?.codex ?? result?.rateLimits;
+  const resetSummary = result?.rateLimitResetCredits ?? result?.rate_limit_reset_credits;
+  const resetCount = resetSummary?.availableCount ?? resetSummary?.available_count;
   const quotas = {};
-  for (const key of ['primary','secondary']) {
-    const window = limits?.[key];
-    if (!Number.isFinite(window?.usedPercent)) continue;
+  for (const [key, window] of Object.entries(limits ?? {})) {
+    const used = window?.usedPercent ?? window?.percentUsed;
+    if (!Number.isFinite(used)) continue;
     const minutes = window.windowDurationMins;
     const label = minutes === 300 ? '5h' : minutes === 10080 ? '7d' : minutes ? minutes+' menit' : key;
-    quotas[label] = percent(100-window.usedPercent, window.resetsAt);
+    const reset = window.resetsAt ?? window.resetAt ?? window.reset_at;
+    quotas[label] = percent(100-used, reset);
   }
-  return {email:account.email,plan:account.planType,quotas};
+  return {email:account.email,plan:account.planType,quotas,
+    resetCredits:Number.isInteger(resetCount) && resetCount >= 0 ? resetCount : undefined};
 }
 
 async function claude() {

@@ -18,13 +18,15 @@ public struct OtherQuota: Sendable {
 public struct Usage: Sendable {
     public let other: [OtherQuota]
     public let plan: String?
+    public let resetCredits: Int?
     public let session: QuotaWindow?
     public let weekly: QuotaWindow?
     public let blocked: Bool
 
-    public init(session: QuotaWindow?, weekly: QuotaWindow?, blocked: Bool = false, other: [OtherQuota] = [], plan: String? = nil) {
+    public init(session: QuotaWindow?, weekly: QuotaWindow?, blocked: Bool = false, other: [OtherQuota] = [], plan: String? = nil, resetCredits: Int? = nil) {
         self.other = other
         self.plan = plan
+        self.resetCredits = resetCredits
         self.session = session
         self.weekly = weekly
         self.blocked = blocked
@@ -66,7 +68,14 @@ public struct Usage: Sendable {
         }
         guard session != nil || weekly != nil else { throw Issue.format }
         let blocked = limits["allowed"] as? Bool == false || limits["limit_reached"] as? Bool == true
-        return Usage(session: session, weekly: weekly, blocked: blocked)
+        let resetRaw = json["resetCredits"] ?? json["rateLimitResetCredits"] ?? json["rate_limit_reset_credits"] ?? json["reset_credits"]
+        let resetCredits: Int? = if let number = resetRaw as? NSNumber {
+            max(0, number.intValue)
+        } else if let object = resetRaw as? Object,
+                  let number = (object["availableCount"] ?? object["available_count"]) as? NSNumber {
+            max(0, number.intValue)
+        } else { nil }
+        return Usage(session: session, weekly: weekly, blocked: blocked, resetCredits: resetCredits)
     }
 }
 

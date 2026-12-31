@@ -25,7 +25,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (method === 'account/rateLimits/read' && mode)
     return output({id,error:{code:-32603,message:mode,data:{statusCode:Number(mode)||undefined}}});
   if (method === 'account/rateLimits/read')
-    output({id,result:{rateLimits:{primary:{windowDurationMins:300,usedPercent:10},secondary:{windowDurationMins:10080,usedPercent:15}}}});
+    output({id,result:{rateLimits:{primary:{windowDurationMins:300,usedPercent:10},secondary:{windowDurationMins:10080,usedPercent:15},tertiary:{windowDurationMins:60,usedPercent:40,resetsAt:'2026-12-31T14:28:00Z'}},rateLimitResetCredits:{availableCount:2}}});
   if (request_id && mode && request.subtype === 'get_usage')
     return output({type:'control_response',response:{request_id,subtype:'error',error:mode}});
   if (request_id) {
@@ -81,7 +81,8 @@ for (const provider of ['openai','claude','gemini']) {
       const data = invoke(mode);
       assert.equal(data.email,'test@example.org');
       const values = Object.values(data.quotas).map(q=>q.remainingPercentage);
-      assert.deepEqual(values, {openai:[90,85],claude:[83,72],gemini:[42]}[provider]);
+      assert.deepEqual(values, {openai:[90,85,60],claude:[83,72],gemini:[42]}[provider]);
+      if (provider === 'openai') assert.equal(data.resetCredits, 2);
     }
     if (provider === 'gemini') {
       const agy = join(cwd,'agy');

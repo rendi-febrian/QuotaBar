@@ -78,6 +78,8 @@ Jika Google mengarahkan akun ke Antigravity, QuotaBar otomatis menggunakan sesi 
 
 QuotaBar mencocokkan email sebelum dan sesudah menjalankan `agy usage --json`. Hanya profil Gemini yang cocok dengan akun aktif di CLI yang bisa memakai jalur ini. Menghapus profil di QuotaBar tidak mengeluarkan akun dari Antigravity. Akun yang masih didukung Code Assist tetap memakai sesi per profil.
 
+Untuk akun OpenAI, QuotaBar juga menampilkan badge **Reset N** jika backend menyediakan reset credit yang bisa dipakai. Badge ini hanya informasi. QuotaBar tidak menukarkan atau menggunakan reset credit secara otomatis.
+
 ### Melalui 9Router
 
 - **Database lokal** membaca tabel providerConnections di ~/.9router/db/data.sqlite secara read-only. Semua akun aktif terdaftar. Mode ini mendukung pembacaan langsung kuota langganan OpenAI memakai token aktif dan ID workspace. Token provider lain tidak dibaca. Login dan pembaruan token dikelola 9Router.
